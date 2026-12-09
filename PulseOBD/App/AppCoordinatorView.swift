@@ -9,6 +9,7 @@ struct AppCoordinatorView: View {
     @ObservedObject var bleManager: LiveBLEManager
     @ObservedObject var metricKitObserver: MetricKitObserver
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab = 0
     @State private var flashPhase = false
 
@@ -66,6 +67,12 @@ struct AppCoordinatorView: View {
         }
         .onChange(of: session.config.theme.keepScreenOn) { _ in
             updateIdleTimer()
+        }
+        .onChange(of: session.config.theme.smoothGauges) { smooth in
+            publisher.enableVSyncInterpolation = smooth
+        }
+        .onChange(of: scenePhase) { phase in
+            session.setBackgroundMode(phase == .background)
         }
     }
 

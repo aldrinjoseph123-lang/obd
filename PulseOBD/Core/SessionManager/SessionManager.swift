@@ -18,6 +18,8 @@ final class SessionManager: ObservableObject {
     @Published private(set) var capabilityMatrix: CapabilityMatrix?
     @Published private(set) var supportedStandardPIDs: Set<String> = []
     @Published private(set) var activeAlertMessages: [String: String] = [:]
+    @Published private(set) var activeAnomalies: [ActiveAnomalyState] = []
+    @Published private(set) var latestDeltaTick: DeltaTelemetryTick?
     @Published private(set) var dtcs: [DiagnosticTroubleCode] = []
     @Published private(set) var isScanningDTCs: Bool = false
     @Published private(set) var recoveredAlertBanner: String?
@@ -29,6 +31,8 @@ final class SessionManager: ObservableObject {
     let replayController: ReplayController
     let metricKitObserver: MetricKitObserver
 
+    private let scheduler = TieredScheduler()
+    private let conditioner = SignalConditioner()
     private var elmClient: ELM327Client?
     private var activeRecorder: TripRecorder?
     private var pollingTask: Task<Void, Never>?
@@ -153,6 +157,9 @@ final class SessionManager: ObservableObject {
     private func startSession(with transport: any OBDTransport, adapterName: String) async throws {
         replayController.stop()
         await telemetryEngine.reset()
+        await scheduler.reset()
+        await conditioner.reset()
+        telemetryPublisher.enableVSyncInterpolation = config.theme.smoothGauges
         telemetryPublisher.startCoalescing()
 
         let recorder = try tripRepository.createTripRecorder(
@@ -243,23 +250,32 @@ final class SessionManager: ObservableObject {
         }
     }
 
+    func setBackgroundMode(_ isBackground: Bool) {
+        Task {
+            await scheduler.setBackground(isBackground)
+        }
+    }
+
     private func pollCycle(client: ELM327Client, recorder: TripRecorder) async {
         var neededIds = Set(currentPage?.widgets.map(\.sensorId) ?? [])
         for alert in config.alerts where alert.enabled {
             neededIds.insert(alert.sensorId)
         }
-        // Always record core vehicle signals regardless of active tab
-        neededIds.formUnion(["01:0C", "01:0D", "01:05", "01:11", "01:0B"])
+        // Always track Tier 0-2 core safety and health signals
+        neededIds.formUnion(["01:0C", "01:0D", "01:05", "01:11", "01:0B", "01:2F", "01:42", "01:46"])
 
         if Date().timeIntervalSince(baroLastFetched) > 30 || telemetryPublisher.snapshot.values["01:33"] == nil {
             neededIds.insert("01:33")
         }
 
-        let sensorsToPoll = neededIds.compactMap { sensor(for: $0) }
-        let stdSensors = sensorsToPoll.filter { $0.isStandardMode01 }
+        let candidateSensors = neededIds.compactMap { sensor(for: $0) }
+        let dueSensors = await scheduler.dueSensors(from: candidateSensors, now: Date(), maxPerCycle: 10)
+        guard !dueSensors.isEmpty else { return }
+
+        let stdSensors = dueSensors.filter { $0.isStandardMode01 }
         let allowExtended = capabilityMatrix?.extendedTelemetryEnabled ?? true
         let customSensors = allowExtended
-            ? sensorsToPoll.filter { !$0.isStandardMode01 && !$0.command.isEmpty }
+            ? dueSensors.filter { !$0.isStandardMode01 && !$0.command.isEmpty }
             : []
         var batchReadings: [DecodedReading] = []
 
@@ -332,9 +348,13 @@ final class SessionManager: ObservableObject {
             baroLastFetched = Date()
         }
 
-        await telemetryEngine.ingest(batchReadings)
+        let result = await conditioner.ingest(batchReadings)
+        latestDeltaTick = result.deltaTick
+        activeAnomalies = result.anomalies
+
+        await telemetryEngine.ingest(result.conditioned)
         let snap = await telemetryEngine.currentSnapshot()
-        await recorder.recordDecodedReadings(batchReadings, currentHz: snap.samplingHz)
+        await recorder.recordDecodedReadings(result.conditioned, currentHz: snap.samplingHz)
         evaluateAlerts(snapshot: snap)
     }
 

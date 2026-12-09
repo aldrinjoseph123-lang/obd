@@ -27,6 +27,18 @@ struct DashboardView: View {
                         )
                     }
 
+                    if !session.activeAnomalies.isEmpty {
+                        ForEach(session.activeAnomalies) { anomaly in
+                            DCFWarningCard(
+                                isCritical: anomaly.spec.isHighAlert && anomaly.currentValue >= anomaly.spec.triggerThreshold,
+                                cause: "\(anomaly.spec.title) (\(String(format: "%.1f", anomaly.currentValue)))",
+                                impact: anomaly.spec.recommendedAction,
+                                actionTitle: nil,
+                                palette: palette
+                            )
+                        }
+                    }
+
                     if !session.activeAlertMessages.isEmpty {
                         ForEach(Array(session.activeAlertMessages.values), id: \.self) { msg in
                             DCFWarningCard(
