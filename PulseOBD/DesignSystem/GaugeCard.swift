@@ -159,17 +159,20 @@ struct GaugeCard: View {
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                if useMeshSurface {
+                if useMeshSurface, displayValue != nil {
                     DotMatrixText(
                         text: splitParts.whole,
                         fontSize: 72,
                         color: statusLevel == .critical ? palette.danger : primaryInk
                     )
+                    .aldrinNumericTransition()
                 } else {
                     Text(splitParts.whole)
                         .font(DCFTypography.heroNumeral)
                         .monospacedDigit()
                         .foregroundStyle(statusLevel == .normal ? primaryInk : markColor)
+                        .opacity(displayValue == nil ? 0.55 : 1.0)
+                        .aldrinNumericTransition()
                 }
 
                 if !splitParts.fraction.isEmpty {
@@ -237,35 +240,40 @@ struct GaugeCard: View {
                 }
             }
 
-            HStack(spacing: DCFSpacing.md) {
+            Spacer(minLength: 0)
+
+            ZStack(alignment: .bottom) {
                 ZStack {
                     ThinArcShape(startAngle: .degrees(180), endAngle: .degrees(360))
-                        .stroke(palette.line, style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                        .stroke(palette.line, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     ThinArcShape(startAngle: .degrees(180), endAngle: .degrees(180 + 180 * normalizedProgress))
-                        .stroke(markColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .stroke(markColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 }
-                .frame(width: 82, height: 48)
-                .offset(y: 12)
+                .frame(width: 108, height: 108)
+                .offset(y: 44)
+                .frame(width: 112, height: 64, alignment: .top)
+                .clipped()
 
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(splitParts.whole)
-                            .font(DCFTypography.cardNumeral)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(splitParts.whole)
+                        .font(DCFTypography.cardNumeral)
+                        .monospacedDigit()
+                        .foregroundStyle(primaryInk)
+                        .aldrinNumericTransition()
+                    if !splitParts.fraction.isEmpty {
+                        Text(splitParts.fraction)
+                            .font(DCFTypography.rowNumeral)
                             .monospacedDigit()
-                            .foregroundStyle(primaryInk)
-                            .aldrinNumericTransition()
-                        if !splitParts.fraction.isEmpty {
-                            Text(splitParts.fraction)
-                                .font(DCFTypography.rowNumeral)
-                                .monospacedDigit()
-                                .foregroundStyle(primaryInk.opacity(0.60))
-                        }
+                            .foregroundStyle(primaryInk.opacity(0.60))
                     }
-                    Text(unitLabel)
+                    Text(" \(unitLabel)")
                         .font(DCFTypography.label)
                         .foregroundStyle(secondaryInk)
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             }
+            .frame(maxWidth: .infinity)
             Spacer(minLength: 0)
             HStack {
                 Text(endMinLabel)
@@ -301,6 +309,7 @@ struct GaugeCard: View {
                     .font(DCFTypography.cardNumeral)
                     .monospacedDigit()
                     .foregroundStyle(primaryInk)
+                    .aldrinNumericTransition()
                 if !splitParts.fraction.isEmpty {
                     Text(splitParts.fraction)
                         .font(DCFTypography.rowNumeral)
@@ -310,6 +319,8 @@ struct GaugeCard: View {
                     .font(DCFTypography.label)
                     .foregroundStyle(secondaryInk)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -362,6 +373,8 @@ struct GaugeCard: View {
                         .foregroundStyle(secondaryInk)
                 }
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {

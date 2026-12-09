@@ -168,6 +168,9 @@ struct TripsView: View {
 
     private func lastAttemptCard(_ attempt: ConnectionAttemptRecord) -> some View {
         let isFailed = attempt.outcome.localizedCaseInsensitiveContains("Fail")
+        let isInProgress = attempt.outcome.localizedCaseInsensitiveContains("Scan") || attempt.outcome.localizedCaseInsensitiveContains("In progress")
+        let badgeColor = isFailed ? palette.danger : (isInProgress ? palette.warning : palette.success)
+        let badgeIcon = isFailed ? "xmark.circle" : (isInProgress ? "dot.radiowaves.left.and.right" : "checkmark.circle")
         return AldrinPlate(palette: palette) {
             VStack(alignment: .leading, spacing: DCFSpacing.xs) {
                 HStack {
@@ -177,8 +180,8 @@ struct TripsView: View {
                     Spacer()
                     DiagnosticBadge(
                         title: attempt.outcome,
-                        icon: isFailed ? "xmark.circle" : "checkmark.circle",
-                        color: isFailed ? palette.danger : palette.success,
+                        icon: badgeIcon,
+                        color: badgeColor,
                         foregroundColor: palette.ink
                     )
                 }

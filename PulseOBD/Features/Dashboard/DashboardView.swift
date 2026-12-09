@@ -312,7 +312,7 @@ struct DashboardView: View {
                     // Top tray plate pairing live Dial instrument with the first non-hero gauge asymmetrically
                     if let speedSensor {
                         HStack(spacing: DCFSpacing.xs) {
-                            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
+                            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.sm) {
                                 AldrinDial(
                                     progress: speedProg,
                                     valueWhole: speedDisplay.map { String(format: "%.0f", $0) } ?? "—",
@@ -326,6 +326,7 @@ struct DashboardView: View {
                                 )
                                 .frame(height: 162)
                             }
+                            .frame(maxWidth: .infinity)
 
                             if let firstSide = remaining.first, let sideSensor = session.sensor(for: firstSide.sensorId) {
                                 GaugeCard(
@@ -342,7 +343,7 @@ struct DashboardView: View {
                                 ) {
                                     editingWidget = firstSide
                                 }
-                                .frame(maxWidth: 164)
+                                .frame(width: 152)
                             }
                         }
                     }

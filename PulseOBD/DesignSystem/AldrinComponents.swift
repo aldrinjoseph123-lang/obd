@@ -396,16 +396,16 @@ struct AldrinDial: View {
                 ctx.stroke(Path(ellipseIn: dotRect), with: .color(activeColor), lineWidth: 2)
             }
 
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(valueWhole)
-                        .font(DCFTypography.urbanist(42, weight: .ultraLight))
+                        .font(DCFTypography.urbanist(38, weight: .ultraLight))
                         .monospacedDigit()
                         .foregroundStyle(primaryColor)
                         .aldrinNumericTransition()
                     if !valueFraction.isEmpty {
                         Text(valueFraction)
-                            .font(DCFTypography.urbanist(16, weight: .regular))
+                            .font(DCFTypography.urbanist(15, weight: .regular))
                             .monospacedDigit()
                             .foregroundStyle(labelColor)
                     }
@@ -417,16 +417,18 @@ struct AldrinDial: View {
                     Text(footerLabel)
                         .font(DCFTypography.label)
                         .foregroundStyle(labelColor)
-                        .padding(.top, 2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.top, 1)
                 }
             }
-            .offset(y: 6)
+            .offset(y: -2)
 
             VStack {
                 Text(midLabel)
                     .font(DCFTypography.label)
                     .foregroundStyle(labelColor)
-                    .padding(.top, 28)
+                    .padding(.top, 24)
                 Spacer()
                 HStack {
                     Text(minLabel)
@@ -435,8 +437,8 @@ struct AldrinDial: View {
                 }
                 .font(DCFTypography.label)
                 .foregroundStyle(labelColor)
-                .padding(.horizontal, 18)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 2)
             }
         }
     }
@@ -471,7 +473,7 @@ struct AldrinMobileDock: View {
                         selectedIndex = item.id
                     }
                 } label: {
-                    ZStack(alignment: .bottom) {
+                    ZStack {
                         if isSelected {
                             Circle()
                                 .fill(palette.action)
@@ -486,7 +488,8 @@ struct AldrinMobileDock: View {
                             .font(.system(size: isSelected ? 22 : 18, weight: .regular))
                             .foregroundStyle(isSelected ? palette.onAction : palette.ink)
                             .offset(y: (!isSelected && item.statusTone != nil) ? -3 : 0)
-
+                    }
+                    .overlay(alignment: .bottom) {
                         if !isSelected, let tone = item.statusTone {
                             Circle()
                                 .fill(tone == .danger ? palette.danger : palette.signalMark)

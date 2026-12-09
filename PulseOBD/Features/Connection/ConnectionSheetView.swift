@@ -151,6 +151,7 @@ struct ConnectionSheetView: View {
                 .padding(.vertical, DCFSpacing.sm)
             }
             .background(palette.bg.ignoresSafeArea())
+            .tint(palette.ink)
             .navigationTitle("Connection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

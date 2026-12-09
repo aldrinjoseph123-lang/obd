@@ -102,6 +102,8 @@ final class VisualSnapshotTests: XCTestCase {
         assertPixelBrightness(coordImg, expectDarkBackground: true, label: "Night dashboard")
 
         // 2. Dashboard in Day + Orange Signal
+        session.config.theme.appearanceMode = .calmLight
+        session.config.theme.signal = .orange
         let dayDashImg = await renderSnapshot(
             DashboardView(publisher: publisher, replayController: replay, palette: dayOrange)
                 .environmentObject(session),
@@ -109,6 +111,10 @@ final class VisualSnapshotTests: XCTestCase {
             name: "02_dashboard_day_orange"
         )
         assertPixelBrightness(dayDashImg, expectDarkBackground: false, label: "Day dashboard")
+
+        // Restore Night + Lime for subsequent screen captures
+        session.config.theme.appearanceMode = .opsDark
+        session.config.theme.signal = .lime
 
         // 3. Vehicle Health Stage & Architectural Diagram
         let vehImg = await renderSnapshot(
@@ -198,6 +204,7 @@ final class VisualSnapshotTests: XCTestCase {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2.0
         format.opaque = true
+        format.preferredRange = .standard
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let image = renderer.image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -232,20 +239,31 @@ final class VisualSnapshotTests: XCTestCase {
     private func assertPixelBrightness(_ image: UIImage, expectDarkBackground: Bool, label: String) {
         assertNonBlank(image, label: label)
         guard let cg = image.cgImage,
-              let data = cg.dataProvider?.data,
-              let ptr = CFDataGetBytePtr(data) else {
+              let cropped = cg.cropping(to: CGRect(x: 12, y: 12, width: 1, height: 1)) else {
             XCTFail("\(label) unable to inspect pixels")
             return
         }
-        // Sample background margin pixel at (x: 6, y: 6) (guaranteed outside cards & shift light bar)
-        let bytesPerPixel = max(4, cg.bitsPerPixel / 8)
-        let offset = 6 * cg.bytesPerRow + 6 * bytesPerPixel
-        let lum = (Double(ptr[offset]) + Double(ptr[offset + 1]) + Double(ptr[offset + 2])) / (3.0 * 255.0)
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &pixel,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            XCTFail("\(label) unable to create RGB context")
+            return
+        }
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let lum = (Double(pixel[0]) + Double(pixel[1]) + Double(pixel[2])) / (3.0 * 255.0)
 
         if expectDarkBackground {
-            XCTAssertLessThan(lum, 0.15, "\(label) expected true dark background, got luminance \(lum)")
+            XCTAssertLessThan(lum, 0.15, "\(label) expected true dark background, got lum=\(lum) rgb=\(pixel)")
         } else {
-            XCTAssertGreaterThan(lum, 0.70, "\(label) expected bright Day ground, got luminance \(lum)")
+            XCTAssertGreaterThan(lum, 0.70, "\(label) expected bright Day ground, got lum=\(lum) rgb=\(pixel)")
         }
     }
 }

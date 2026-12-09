@@ -210,19 +210,21 @@ struct AldrinVehicleStageCard: View {
                         endRadius: 96
                     )
 
-                    HStack(spacing: DCFSpacing.sm) {
-                        VStack(alignment: .leading, spacing: DCFSpacing.sm) {
+                    HStack(spacing: DCFSpacing.xs) {
+                        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
                             calloutTag(title: "Coolant", value: coolantTemp, highlighted: hasFault)
                             calloutTag(title: "Oil", value: oilTemp, highlighted: false)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         VehiclePlanOutline(lineColor: Color(dcfString: "#ecf0f4").opacity(0.45), dimColor: Color(dcfString: "#ecf0f4").opacity(0.16), glowColor: glowColor)
-                            .frame(width: 148, height: 84)
+                            .frame(width: 112, height: 68)
 
-                        VStack(alignment: .trailing, spacing: DCFSpacing.sm) {
+                        VStack(alignment: .trailing, spacing: DCFSpacing.xs) {
                             calloutTag(title: "Intake", value: intakeTemp, highlighted: false)
                             calloutTag(title: "12 V bus", value: batteryVolts, highlighted: false)
                         }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -252,6 +254,7 @@ struct AldrinVehicleStageCard: View {
                 .foregroundStyle(Color(dcfString: "#0b0b0c"))
                 .frame(width: 36, height: 36)
                 .background(Color(dcfString: "#f4f4f2"), in: Circle())
+                .compositingGroup()
                 .padding(DCFSpacing.md)
         }
     }
@@ -265,16 +268,20 @@ struct AldrinVehicleStageCard: View {
                 Text(title)
                     .font(DCFTypography.label)
                     .foregroundStyle(Color(dcfString: "#a4a4aa"))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             Text(value)
-                .font(DCFTypography.rowNumeral)
+                .font(DCFTypography.appBody)
                 .monospacedDigit()
                 .foregroundStyle(Color(dcfString: "#f4f4f2"))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .aldrinNumericTransition()
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: DCFRadius.xs, style: .continuous))
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: DCFRadius.xs, style: .continuous))
     }
 }
 

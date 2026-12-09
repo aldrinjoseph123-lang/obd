@@ -76,7 +76,7 @@ jobs:
           kill $WATCHDOG_PID 2>/dev/null || true
           cat test.log
           if [ $STATUS -ne 0 ]; then
-            grep -E "error:|fatal error:|failed|Failing tests:|Test Case|Test case" test.log | tail -n 25 | while IFS= read -r line; do
+            grep -E "error:|fatal error:|failed \(|Failing tests:|XCTAssert" test.log | tail -n 25 | while IFS= read -r line; do
               echo "::error::TEST: ${line}"
             done
             exit $STATUS

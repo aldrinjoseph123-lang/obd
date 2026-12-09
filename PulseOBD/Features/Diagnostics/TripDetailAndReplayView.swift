@@ -66,6 +66,7 @@ struct TripDetailAndReplayView: View {
             }
         }
         .background(palette.bg.ignoresSafeArea())
+        .tint(palette.ink)
         .navigationTitle("Trip diagnostics")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
