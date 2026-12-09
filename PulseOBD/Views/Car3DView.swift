@@ -76,7 +76,7 @@ struct Car3DView: View {
                     .foregroundStyle(.white)
                 Text("Drag to orbit · pinch to zoom · double-tap to reset")
                     .font(.urbanist(12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.white.opacity(0.6))
             }
             Spacer()
             Button {
@@ -141,7 +141,7 @@ struct Car3DView: View {
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(active ? color : theme.glassBorder, lineWidth: 1)
             )
-            .foregroundStyle(active ? .white : .white.opacity(0.45))
+            .foregroundStyle(active ? Color.white : Color.white.opacity(0.45))
     }
 
     private func formatted(_ id: String) -> String {

@@ -75,7 +75,7 @@ struct GaugeWidgetView: View {
                 Button(action: onEdit) {
                     Image(systemName: "pencil.circle.fill")
                         .font(.system(size: 22))
-                        .foregroundStyle(theme.primaryAccent, .black.opacity(0.75))
+                        .foregroundStyle(theme.primaryAccent, Color.black.opacity(0.75))
                 }
                 .padding(8)
             }
@@ -120,7 +120,7 @@ struct GaugeWidgetView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(labelTitle.uppercased())
                     .font(.urbanist(13, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(Color.white.opacity(0.72))
 
                 Text(sensor.name)
                     .font(.urbanist(16, weight: .semibold))
@@ -136,7 +136,7 @@ struct GaugeWidgetView: View {
                             .foregroundStyle(theme.secondaryAccent)
                         Text("Peak \(String(format: "%.\(sensor.decimals)f", peak)) \(sensor.displayUnit(unitSystem))")
                             .font(.urbanist(12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(Color.white.opacity(0.75))
                     }
                 }
             }
@@ -151,7 +151,7 @@ struct GaugeWidgetView: View {
             HStack {
                 Text(labelTitle.uppercased())
                     .font(.urbanist(11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.65))
                 Spacer()
                 if widget.showPeak, let peak = displayPeak {
                     Text("PK \(String(format: "%.\(sensor.decimals)f", peak))")
@@ -173,7 +173,7 @@ struct GaugeWidgetView: View {
                         .monospacedDigit()
                     Text(sensor.displayUnit(unitSystem))
                         .font(.urbanist(11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Color.white.opacity(0.6))
                 }
             }
             .frame(height: 82)
@@ -187,7 +187,7 @@ struct GaugeWidgetView: View {
             HStack {
                 Text(labelTitle.uppercased())
                     .font(.urbanist(11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.65))
                 Spacer()
                 if widget.showPeak, let peak = displayPeak {
                     Text("PK \(String(format: "%.\(sensor.decimals)f", peak))")
@@ -203,7 +203,7 @@ struct GaugeWidgetView: View {
                     .monospacedDigit()
                 Text(sensor.displayUnit(unitSystem))
                     .font(.urbanist(12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.65))
             }
 
             GeometryReader { geo in
@@ -225,7 +225,7 @@ struct GaugeWidgetView: View {
             HStack {
                 Text(labelTitle.uppercased())
                     .font(.urbanist(11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.65))
                 Spacer()
                 Circle()
                     .fill(rawValue == nil ? Color.white.opacity(0.25) : statusColor)
@@ -247,7 +247,7 @@ struct GaugeWidgetView: View {
             if widget.showPeak, let peak = displayPeak {
                 Text("Peak \(String(format: "%.\(sensor.decimals)f", peak)) \(sensor.displayUnit(unitSystem))")
                     .font(.urbanist(11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Color.white.opacity(0.55))
             }
         }
     }
@@ -259,7 +259,7 @@ struct GaugeWidgetView: View {
             HStack {
                 Text(labelTitle.uppercased())
                     .font(.urbanist(11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.65))
                 Spacer()
                 Text("\(sensor.formatValue(rawValue, unitSystem: unitSystem)) \(sensor.displayUnit(unitSystem))")
                     .font(.urbanist(15, weight: .bold))

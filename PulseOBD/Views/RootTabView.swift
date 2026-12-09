@@ -112,11 +112,11 @@ struct RootTabView: View {
                     if store.ble.connectionState.isConnectedOrDemo && store.pollingHz > 0 {
                         Text(String(format: "· %.0f Hz", store.pollingHz))
                             .font(.urbanist(11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(Color.white.opacity(0.6))
                     }
                     Image(systemName: "chevron.down")
                         .font(.caption2.bold())
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.white.opacity(0.5))
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -129,7 +129,7 @@ struct RootTabView: View {
             if let v = store.values["01:42"] ?? store.ble.adapterBatteryVoltage {
                 Text(String(format: "%.1f V", v))
                     .font(.urbanist(12, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Color.white.opacity(0.75))
                     .monospacedDigit()
             }
         }

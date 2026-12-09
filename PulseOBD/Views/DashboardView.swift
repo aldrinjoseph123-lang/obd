@@ -86,7 +86,7 @@ struct DashboardView: View {
                 }
                 Text(store.currentPage?.subtitle ?? "Only sensors on screen are polled")
                     .font(.urbanist(12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.white.opacity(0.6))
             }
 
             Spacer()
@@ -163,7 +163,7 @@ struct DashboardView: View {
                             .overlay(
                                 Capsule().stroke(idx == store.activePageIndex ? theme.primaryAccent : theme.glassBorder, lineWidth: 1)
                             )
-                            .foregroundStyle(idx == store.activePageIndex ? .white : .white.opacity(0.65))
+                            .foregroundStyle(idx == store.activePageIndex ? Color.white : Color.white.opacity(0.65))
                     }
                 }
 
@@ -260,7 +260,7 @@ struct DashboardView: View {
                     .foregroundStyle(.white)
                 Text("Connect a BLE ELM327 scanner or try the simulated Elantra N demo.")
                     .font(.urbanist(12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Color.white.opacity(0.65))
             }
             Spacer()
             Button("Demo") {

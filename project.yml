@@ -20,6 +20,8 @@ targets:
     sources:
       - path: PulseOBD
         excludes:
+          - "Resources/**"
+          - "Info.plist"
           - "**/*.md"
     resources:
       - path: PulseOBD/Resources/elantra_n.glb
