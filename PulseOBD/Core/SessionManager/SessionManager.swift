@@ -201,6 +201,11 @@ final class SessionManager: ObservableObject {
 
         let client = ELM327Client(transport: transport, observer: recorder)
         self.elmClient = client
+        await client.setOnUnexpectedDisconnect { [weak self] in
+            Task { @MainActor in
+                await self?.handleUnexpectedDisconnect()
+            }
+        }
 
         lifecycleState = .connecting(adapterName)
         handshakePhase = .probingDongle
@@ -233,6 +238,16 @@ final class SessionManager: ObservableObject {
     }
 
     func disconnect() async {
+        await finalizeActiveSession(status: .completed, nextState: .idle)
+    }
+
+    private func handleUnexpectedDisconnect() async {
+        guard lifecycleState.isLiveOrSimulated else { return }
+        tripRepository.appendConnectionAttemptLog(level: "warning", message: "Adapter transport disconnected unexpectedly")
+        await finalizeActiveSession(status: .interrupted, nextState: .interrupted("Adapter disconnected"))
+    }
+
+    private func finalizeActiveSession(status: TripLifecycleStatus, nextState: SessionLifecycleState) async {
         pollingTask?.cancel()
         pollingTask = nil
         telemetryPublisher.stopCoalescing()
@@ -243,14 +258,14 @@ final class SessionManager: ObservableObject {
         }
         if let recorder = activeRecorder {
             await baseliner.flushToDisk()
-            let (finalizedManifest, _) = await recorder.finalize(status: .completed)
+            let (finalizedManifest, _) = await recorder.finalize(status: status)
             activeRecorder = nil
             await tripRepository.recoverAndReload()
             tripRepository.enforceRetention(maxTrips: config.maxStoredTrips)
             await enqueueSyncEnvelope(for: finalizedManifest)
         }
         if !lifecycleState.isReplaying {
-            lifecycleState = .idle
+            lifecycleState = nextState
             handshakePhase = .unconfigured
         }
     }
@@ -517,11 +532,22 @@ final class SessionManager: ObservableObject {
 
     func buildEnvelopeJSON(for manifest: TripManifest) async -> String? {
         let details = await tripRepository.loadDiagnosticDetails(for: manifest.tripId)
+        let diagEvents: [EnvelopeEvent] = details.events.enumerated().map { idx, ev in
+            EnvelopeEvent(
+                seq: idx + 1,
+                tsOffsetMs: Int64(ev.timestamp.timeIntervalSince(manifest.startedAt) * 1000.0),
+                type: ev.category.rawValue,
+                deltas: nil,
+                metric: ev.command,
+                severity: ev.severity.rawValue,
+                value: nil
+            )
+        }
         let envelope = UnifiedEnvelopeBuilder.build(
             manifest: manifest,
             capabilityMatrix: capabilityMatrix,
             samples: details.samples,
-            deltaEvents: [],
+            deltaEvents: diagEvents,
             ambientTempC: details.samples.last(where: { $0.sensorId == "01:46" })?.value,
             syncMode: config.isLocalOnlyPrivacyEnabled ? "offline_batch" : "live_stream"
         )
@@ -582,6 +608,13 @@ final class SessionManager: ObservableObject {
             found.append(contentsOf: CANFrameParser.parseDTCs(rawReply: pending, isPending: true))
         }
         dtcs = found
+        let baseOut = await baseliner.process(
+            readings: [],
+            hasActiveDTCs: !found.isEmpty,
+            hasExternalAnomalies: !activeAnomalies.isEmpty
+        )
+        baselineAlerts = baseOut.alerts
+        baselineSummary = baseOut.summary
     }
 
     func clearDTCs() async {

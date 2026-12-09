@@ -24,8 +24,12 @@ actor ELM327Client {
     private var readerTask: Task<Void, Never>?
     private var receiveBuffer = ""
     private var pendingContinuation: CheckedContinuation<String, Error>?
+    private var activeCommandId: UUID?
+    private var timeoutTask: Task<Void, Never>?
     private var currentHeader: String = ""
     private var isInFlight = false
+    private var isStoppedManually = false
+    private var onUnexpectedDisconnect: (@Sendable () -> Void)?
 
     private(set) var elmVersion: String = ""
     private(set) var protocolName: String = ""
@@ -40,18 +44,29 @@ actor ELM327Client {
         self.observer = observer
     }
 
+    func setOnUnexpectedDisconnect(_ handler: (@Sendable () -> Void)?) {
+        self.onUnexpectedDisconnect = handler
+    }
+
     func startListening() {
         guard readerTask == nil else { return }
+        isStoppedManually = false
         let stream = transport.byteEvents
         readerTask = Task { [weak self] in
             for await frame in stream {
                 guard !Task.isCancelled, let self else { break }
                 await self.handleIncomingFrame(frame)
             }
+            guard !Task.isCancelled, let self else { return }
+            await self.handleStreamClosedUnexpectedly()
         }
     }
 
     func stop() async {
+        isStoppedManually = true
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        activeCommandId = nil
         readerTask?.cancel()
         readerTask = nil
         if let cont = pendingContinuation {
@@ -125,6 +140,9 @@ actor ELM327Client {
         rawRingBuffer.push(RawOBDFrame(direction: .outgoingWrite, data: payload), overwriteOldest: true)
         await observer?.didReceiveRawFrame(outFrame)
 
+        let commandId = UUID()
+        activeCommandId = commandId
+
         do {
             let response: String = try await withCheckedThrowingContinuation { cont in
                 self.pendingContinuation = cont
@@ -132,12 +150,14 @@ actor ELM327Client {
                     do {
                         try await self.transport.write(payload)
                     } catch {
-                        await self.failPending(with: error)
+                        await self.failPending(with: error, commandId: commandId)
                     }
                 }
-                Task {
+                self.timeoutTask?.cancel()
+                self.timeoutTask = Task {
                     try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                    await self.timeoutPending(for: trimmed)
+                    guard !Task.isCancelled else { return }
+                    await self.timeoutPending(for: trimmed, commandId: commandId)
                 }
             }
             let latencyMs = Date().timeIntervalSince(start) * 1000.0
@@ -169,6 +189,9 @@ actor ELM327Client {
         if let promptRange = receiveBuffer.range(of: ">") {
             let response = String(receiveBuffer[..<promptRange.lowerBound])
             receiveBuffer = ""
+            timeoutTask?.cancel()
+            timeoutTask = nil
+            activeCommandId = nil
             if let cont = pendingContinuation {
                 pendingContinuation = nil
                 cont.resume(returning: response)
@@ -176,14 +199,34 @@ actor ELM327Client {
         }
     }
 
-    private func failPending(with error: Error) {
+    private func handleStreamClosedUnexpectedly() async {
+        guard !isStoppedManually else { return }
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        activeCommandId = nil
+        if let cont = pendingContinuation {
+            pendingContinuation = nil
+            cont.resume(throwing: OBDError.notConnected)
+        }
+        await observer?.didEncounterError(.notConnected, command: "TRANSPORT")
+        onUnexpectedDisconnect?()
+    }
+
+    private func failPending(with error: Error, commandId: UUID) {
+        guard activeCommandId == commandId else { return }
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        activeCommandId = nil
         if let cont = pendingContinuation {
             pendingContinuation = nil
             cont.resume(throwing: error)
         }
     }
 
-    private func timeoutPending(for command: String) {
+    private func timeoutPending(for command: String, commandId: UUID) {
+        guard activeCommandId == commandId else { return }
+        timeoutTask = nil
+        activeCommandId = nil
         if let cont = pendingContinuation {
             pendingContinuation = nil
             cont.resume(throwing: OBDError.commandTimeout(command))

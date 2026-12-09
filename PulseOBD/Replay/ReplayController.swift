@@ -75,10 +75,12 @@ final class ReplayController: ObservableObject {
             var readings: [DecodedReading] = []
             var errMsg: String?
 
-            if cmd.hasPrefix("AT") || cmd == "03" || cmd == "04" || cmd == "07" ||
+            if cmd.hasPrefix("AT") || cmd == "STI" || cmd == "03" || cmd == "04" || cmd == "07" ||
+                cmd == "0902" || cmd == "0904" ||
                 cmd == "0100" || cmd == "0120" || cmd == "0140" || cmd == "0160" {
-                // Control / setup / discovery commands
-                if ex.response.uppercased().contains("ERROR") || ex.response.contains("?") {
+                // Control / setup / capability discovery commands (clone adapters may answer '?' to optional STI/ATFC)
+                let isOptionalProbe = cmd == "STI" || cmd.hasPrefix("ATFC") || cmd == "ATAL"
+                if !isOptionalProbe && (ex.response.uppercased().contains("ERROR") || ex.response.contains("?")) {
                     errMsg = "Adapter error on \(cmd): \(ex.response)"
                 }
             } else if cmd.hasPrefix("01") && cmd.count > 4 {
