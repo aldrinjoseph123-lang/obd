@@ -8,7 +8,7 @@ on:
 jobs:
   build-ios:
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -20,13 +20,29 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Run Unit, Storage Recovery & Replay Tests
-        timeout-minutes: 10
+      - name: Build Tests & Boot Simulator
         run: |
           set -o pipefail
           SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next((dev['udid'] for r,devs in sorted(d.items(), reverse=True) for dev in devs if dev.get('isAvailable') and 'iPhone' in dev.get('name','')), ''))")
+          echo "SIM_ID=$SIM_ID" >> $GITHUB_ENV
           echo "Using simulator UDID: $SIM_ID"
           xcrun simctl boot "$SIM_ID" || true
+          xcodebuild \
+            -project PulseOBD.xcodeproj \
+            -scheme PulseOBD \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath build-tests \
+            CODE_SIGNING_ALLOWED=NO \
+            build-for-testing 2>&1 | tee build-test.log || {
+              grep -E "error:|fatal error:" build-test.log | tail -n 15 | while IFS= read -r line; do
+                echo "::error::BUILDTEST: ${line}"
+              done
+              exit 1
+            }
+
+      - name: Run Unit, Storage Recovery & Replay Tests
+        run: |
+          set -o pipefail
           xcrun simctl bootstatus "$SIM_ID" -b
           xcodebuild \
             -project PulseOBD.xcodeproj \
@@ -38,12 +54,29 @@ jobs:
             -default-test-execution-time-allowance 30 \
             -maximum-test-execution-time-allowance 60 \
             CODE_SIGNING_ALLOWED=NO \
-            test 2>&1 | tee test.log || {
-              grep -E "error:|fatal error:|failed|Failing tests:|Test Case" test.log | tail -n 15 | while IFS= read -r line; do
-                echo "::error::TEST: ${line}"
+            test-without-building > test.log 2>&1 &
+          XCODE_PID=$!
+          (
+            sleep 420
+            if kill -0 $XCODE_PID 2>/dev/null; then
+              tail -n 20 test.log | while IFS= read -r line; do
+                echo "::error::WATCHDOG: ${line}"
               done
-              exit 1
-            }
+              kill -TERM $XCODE_PID 2>/dev/null || true
+            fi
+          ) &
+          WATCHDOG_PID=$!
+          wait $XCODE_PID
+          STATUS=$?
+          kill $WATCHDOG_PID 2>/dev/null || true
+          cat test.log
+          if [ $STATUS -ne 0 ]; then
+            grep -E "error:|fatal error:|failed|Failing tests:|Test Case" test.log | tail -n 20 | while IFS= read -r line; do
+              echo "::error::TEST: ${line}"
+            done
+            exit $STATUS
+          fi
+          echo "::notice::$(grep -E 'Executed [0-9]+ tests' test.log | tail -n 1)"
 
       - name: Build iOS app (unsigned)
         run: |
