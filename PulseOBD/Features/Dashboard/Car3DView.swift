@@ -3,6 +3,12 @@ import SceneKit
 import UIKit
 
 struct Car3DView: View {
+    enum ControlSource: String, CaseIterable, Identifiable {
+        case live = "Live ECU"
+        case manual = "Manual inspect"
+        var id: String { rawValue }
+    }
+
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
     let palette: DCFPalette
@@ -10,64 +16,73 @@ struct Car3DView: View {
     @State private var scene: SCNScene?
     @State private var loadError: String?
     @State private var manualStatus = CarStatus()
-    @State private var useLiveCarStatus = true
+    @State private var controlSource: ControlSource = .live
 
     private var effectiveStatus: CarStatus {
-        useLiveCarStatus ? publisher.snapshot.carStatus : manualStatus
+        controlSource == .live ? publisher.snapshot.carStatus : manualStatus
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: DCFSpacing.sm) {
-                ZStack(alignment: .bottomLeading) {
-                    if let scene {
-                        ElantraSceneView(scene: scene, carStatus: effectiveStatus)
-                            .clipShape(RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
-                    } else if let loadError {
-                        DCFWarningCard(
-                            isCritical: false,
-                            cause: "Car model failed to load",
-                            impact: loadError,
-                            actionTitle: nil,
-                            palette: palette
-                        )
-                    } else {
-                        ProgressView("Loading 2024 Elantra N")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ScrollView {
+            VStack(spacing: DCFSpacing.md) {
+                    ZStack(alignment: .bottomLeading) {
+                        if let scene {
+                            ElantraSceneView(scene: scene, carStatus: effectiveStatus)
+                                .clipShape(RoundedRectangle(cornerRadius: DCFRadius.lg, style: .continuous))
+                        } else if let loadError {
+                            DCFWarningCard(
+                                isCritical: false,
+                                cause: "Car model failed to load",
+                                impact: loadError,
+                                actionTitle: nil,
+                                palette: palette
+                            )
+                        } else {
+                            ProgressView("Loading 2024 Elantra N")
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+
+                        // Real glass only over the 3D subject
+                        HStack(spacing: DCFSpacing.xs) {
+                            overlayMetric("RPM", formatValue("01:0C"))
+                            overlayMetric("Boost", formatWithUnit("derived:boost"))
+                            overlayMetric("Oil", formatWithUnit("C:n_oil"))
+                        }
+                        .padding(DCFSpacing.sm)
                     }
+                    .frame(minHeight: 330)
 
-                    // D-02: Glass allowed on one hero overlay frame
-                    HStack(spacing: DCFSpacing.xs) {
-                        overlayMetric("Rpm", formatValue("01:0C"))
-                        overlayMetric("Boost", formatWithUnit("derived:boost"))
-                        overlayMetric("Oil", formatWithUnit("C:n_oil"))
-                    }
-                    .padding(DCFSpacing.sm)
-                }
-                .frame(minHeight: 280)
-                .padding(.horizontal, DCFSpacing.outerMargin)
+                    AldrinSegmentedPills(
+                        options: ControlSource.allCases,
+                        selection: $controlSource,
+                        label: { $0.rawValue },
+                        palette: palette
+                    )
 
-                Toggle("Drive lamps and brakes from telemetry", isOn: $useLiveCarStatus)
-                    .font(DCFTypography.body)
-                    .padding(.horizontal, DCFSpacing.outerMargin)
-
-                if !useLiveCarStatus {
-                    List {
-                        Section("Panels and lighting") {
-                            Toggle("Front left door", isOn: $manualStatus.doorFL)
-                            Toggle("Front right door", isOn: $manualStatus.doorFR)
-                            Toggle("Hood", isOn: $manualStatus.hood)
-                            Toggle("Trunk", isOn: $manualStatus.trunk)
-                            Toggle("Headlamps", isOn: $manualStatus.lowBeam)
-                            Toggle("Brake lights", isOn: $manualStatus.brake)
-                            Toggle("Handbrake ring", isOn: $manualStatus.handbrake)
+                    if controlSource == .manual {
+                        AldrinTray(palette: palette) {
+                            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
+                                VStack(spacing: DCFSpacing.xs) {
+                                    Toggle("Front left door", isOn: $manualStatus.doorFL)
+                                    Toggle("Front right door", isOn: $manualStatus.doorFR)
+                                    Toggle("Hood", isOn: $manualStatus.hood)
+                                    Toggle("Trunk", isOn: $manualStatus.trunk)
+                                    Toggle("Headlamps", isOn: $manualStatus.lowBeam)
+                                    Toggle("Brake lights", isOn: $manualStatus.brake)
+                                    Toggle("Handbrake ring", isOn: $manualStatus.handbrake)
+                                }
+                                .font(DCFTypography.appBody)
+                            }
                         }
                     }
-                } else {
-                    Spacer()
+
+                    Color.clear
+                        .frame(height: DCFSpacing.dockClearance)
                 }
+                .padding(.horizontal, DCFSpacing.outerMargin)
+                .padding(.vertical, DCFSpacing.sm)
             }
-            .background(palette.bg)
+            .background(palette.bg.ignoresSafeArea())
             .navigationTitle("Elantra N")
             .navigationBarTitleDisplayMode(.inline)
             .task {
@@ -75,7 +90,6 @@ struct Car3DView: View {
                     loadCarModel()
                 }
             }
-        }
     }
 
     private func overlayMetric(_ title: String, _ value: String) -> some View {
@@ -91,10 +105,7 @@ struct Car3DView: View {
         .padding(.horizontal, DCFSpacing.sm)
         .padding(.vertical, DCFSpacing.xs)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous)
-                .stroke(palette.glassEdge, lineWidth: DCFRadius.borderWidth)
-        )
+        .background(palette.glassSmoke, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
     }
 
     private func formatValue(_ id: String) -> String {
@@ -119,7 +130,7 @@ struct Car3DView: View {
     }
 
     private func setupStudioLighting(on scene: SCNScene) {
-        scene.background.contents = UIColor(palette.surface)
+        scene.background.contents = UIColor(red: 0.02, green: 0.02, blue: 0.024, alpha: 1.0)
         let keyLight = SCNNode()
         keyLight.light = SCNLight()
         keyLight.light?.type = .directional

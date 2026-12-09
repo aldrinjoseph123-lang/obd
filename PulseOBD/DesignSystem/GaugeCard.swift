@@ -253,6 +253,7 @@ struct GaugeCard: View {
                             .font(DCFTypography.cardNumeral)
                             .monospacedDigit()
                             .foregroundStyle(primaryInk)
+                            .aldrinNumericTransition()
                         if !splitParts.fraction.isEmpty {
                             Text(splitParts.fraction)
                                 .font(DCFTypography.rowNumeral)
@@ -349,6 +350,7 @@ struct GaugeCard: View {
                     .font(DCFTypography.cardNumeral)
                     .monospacedDigit()
                     .foregroundStyle(statusLevel == .normal ? primaryInk : markColor)
+                    .aldrinNumericTransition()
                 if !splitParts.fraction.isEmpty {
                     Text(splitParts.fraction)
                         .font(DCFTypography.rowNumeral)

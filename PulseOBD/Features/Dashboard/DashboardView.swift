@@ -10,6 +10,8 @@ struct DashboardView: View {
     @State private var showAddWidgetSheet = false
     @State private var showAddPageSheet = false
     @State private var show3DCarSheet = false
+    @Namespace private var pageTabNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -101,11 +103,13 @@ struct DashboardView: View {
             .background(palette.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $show3DCarSheet) {
-                Car3DView(publisher: publisher, palette: palette)
-                    .environmentObject(session)
+                NavigationStack {
+                    Car3DView(publisher: publisher, palette: palette)
+                        .environmentObject(session)
+                }
             }
             .sheet(item: $editingWidget) { widget in
-                EditWidgetSheet(widget: widget) { updated in
+                EditWidgetSheet(widget: widget, palette: palette) { updated in
                     updateWidget(updated)
                 } onDelete: {
                     deleteWidget(widget)
@@ -113,13 +117,13 @@ struct DashboardView: View {
                 .environmentObject(session)
             }
             .sheet(isPresented: $showAddWidgetSheet) {
-                AddWidgetSheet { newWidget in
+                AddWidgetSheet(palette: palette) { newWidget in
                     addWidget(newWidget)
                 }
                 .environmentObject(session)
             }
             .sheet(isPresented: $showAddPageSheet) {
-                AddPageSheet { title, subtitle in
+                AddPageSheet(palette: palette) { title, subtitle in
                     session.config.pages.append(DashboardPage(title: title, subtitle: subtitle, widgets: []))
                     session.activePageIndex = session.config.pages.count - 1
                 }
@@ -173,7 +177,15 @@ struct DashboardView: View {
             }
             Spacer()
             if case .recording = session.lifecycleState {
-                DiagnosticBadge(title: "Recording", icon: "record.circle", color: palette.signalMark, foregroundColor: palette.ink)
+                HStack(spacing: DCFSpacing.xs) {
+                    AldrinPulseDot(color: palette.signalMark, size: 7, isAnimating: true)
+                    Text("Recording")
+                        .font(DCFTypography.label)
+                        .foregroundStyle(palette.ink)
+                }
+                .padding(.horizontal, DCFSpacing.sm)
+                .frame(minHeight: 30)
+                .background(palette.surface, in: Capsule())
             }
         }
     }
@@ -210,13 +222,26 @@ struct DashboardView: View {
                 ForEach(Array(session.config.pages.enumerated()), id: \.element.id) { idx, page in
                     let isSelected = idx == session.activePageIndex
                     Button {
-                        session.activePageIndex = idx
+                        guard session.activePageIndex != idx else { return }
+                        AldrinHaptics.select()
+                        withAnimation(DCFMotion.fast(reduceMotion: reduceMotion)) {
+                            session.activePageIndex = idx
+                        }
                     } label: {
                         Text(page.title)
                             .font(DCFTypography.appBody)
                             .padding(.horizontal, DCFSpacing.md)
                             .frame(minHeight: DCFSpacing.touchTargetMin)
-                            .background(isSelected ? palette.action : palette.glassFill, in: Capsule())
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(palette.action)
+                                        .matchedGeometryEffect(id: "dashPagePill", in: pageTabNS)
+                                } else {
+                                    Capsule()
+                                        .fill(palette.glassFill)
+                                }
+                            }
                             .foregroundStyle(isSelected ? palette.onAction : palette.ink)
                     }
                     .buttonStyle(.plain)
@@ -433,6 +458,7 @@ private struct EditWidgetSheet: View {
     @EnvironmentObject private var session: SessionManager
     @Environment(\.dismiss) private var dismiss
     @State var widget: DashboardWidget
+    let palette: DCFPalette
     var onSave: (DashboardWidget) -> Void
     var onDelete: () -> Void
 
@@ -460,16 +486,19 @@ private struct EditWidgetSheet: View {
                 }
                 Section {
                     Button("Remove gauge", role: .destructive) {
+                        AldrinHaptics.tap()
                         onDelete()
                         dismiss()
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(palette.bg)
             .navigationTitle("Edit gauge")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") { onSave(widget); dismiss() }
+                    Button("Save") { AldrinHaptics.tap(); onSave(widget); dismiss() }
                 }
             }
         }
@@ -479,6 +508,7 @@ private struct EditWidgetSheet: View {
 private struct AddWidgetSheet: View {
     @EnvironmentObject private var session: SessionManager
     @Environment(\.dismiss) private var dismiss
+    let palette: DCFPalette
     @State private var selectedSensorId: String = "01:0C"
     @State private var style: WidgetStyle = .arc
     @State private var span: Int = 1
@@ -498,11 +528,14 @@ private struct AddWidgetSheet: View {
                     Text("Full width").tag(2)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(palette.bg)
             .navigationTitle("Add gauge")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Add") {
+                        AldrinHaptics.tap()
                         onAdd(DashboardWidget(sensorId: selectedSensorId, style: style, span: span))
                         dismiss()
                     }
@@ -514,6 +547,7 @@ private struct AddWidgetSheet: View {
 
 private struct AddPageSheet: View {
     @Environment(\.dismiss) private var dismiss
+    let palette: DCFPalette
     @State private var title = ""
     @State private var subtitle = ""
     var onAdd: (String, String) -> Void
@@ -524,11 +558,14 @@ private struct AddPageSheet: View {
                 TextField("Page title", text: $title)
                 TextField("Subtitle (optional)", text: $subtitle)
             }
+            .scrollContentBackground(.hidden)
+            .background(palette.bg)
             .navigationTitle("New dashboard page")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Create") {
+                        AldrinHaptics.tap()
                         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
                         onAdd(clean.isEmpty ? "Custom" : clean, subtitle)
                         dismiss()

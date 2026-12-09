@@ -1,4 +1,122 @@
 import SwiftUI
+import UIKit
+
+/// Tactile haptics for buttery physical responsiveness across dock tabs, pills, and replay steps.
+@MainActor
+enum AldrinHaptics {
+    private static let selection = UISelectionFeedbackGenerator()
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+
+    static func select() {
+        selection.selectionChanged()
+    }
+
+    static func tap() {
+        light.impactOccurred()
+    }
+
+    static func tick() {
+        soft.impactOccurred(intensity: 0.65)
+    }
+}
+
+extension View {
+    /// Smoothly morphs numeric text transitions on iOS 17+ while staying iOS 16 compatible.
+    @ViewBuilder
+    func aldrinNumericTransition() -> some View {
+        if #available(iOS 17.0, *) {
+            self.contentTransition(.numericText())
+        } else {
+            self
+        }
+    }
+
+    /// Smooth `a-rise` entrance aligned with `cubic-bezier(0.22, 1, 0.36, 1)`.
+    func aldrinRise(delay: Double = 0) -> some View {
+        modifier(AldrinRiseModifier(delay: delay))
+    }
+}
+
+private struct AldrinRiseModifier: ViewModifier {
+    let delay: Double
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .offset(y: (appeared || reduceMotion) ? 0 : 10)
+            .onAppear {
+                let anim = reduceMotion
+                    ? Animation.easeOut(duration: 0.15)
+                    : Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.42).delay(delay)
+                withAnimation(anim) {
+                    appeared = true
+                }
+            }
+    }
+}
+
+/// Breathing status dot (`a-pulse`) for live/recording badges.
+struct AldrinPulseDot: View {
+    let color: Color
+    var size: CGFloat = 7
+    var isAnimating: Bool = true
+
+    @State private var pulsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if isAnimating && !reduceMotion {
+                Circle()
+                    .fill(color.opacity(0.35))
+                    .frame(width: size * 2.2, height: size * 2.2)
+                    .scaleEffect(pulsing ? 1.25 : 0.75)
+                    .opacity(pulsing ? 0.0 : 0.8)
+            }
+            Circle()
+                .fill(color)
+                .frame(width: size, height: size)
+        }
+        .onAppear {
+            guard isAnimating && !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: false)) {
+                pulsing = true
+            }
+        }
+    }
+}
+
+/// Slow diagonal light band crossing the hero Mesh Card (`a-sweep`), suppressed when Reduce Motion is enabled.
+struct AldrinSweepOverlay: View {
+    @State private var offsetX: CGFloat = -1.2
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            if !reduceMotion {
+                LinearGradient(
+                    colors: [.clear, Color.white.opacity(0.08), .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .frame(width: geo.size.width * 0.48)
+                .rotationEffect(.degrees(18))
+                .offset(x: offsetX * geo.size.width)
+                .allowsHitTesting(false)
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 4.2).repeatForever(autoreverses: false)) {
+                        offsetX = 1.6
+                    }
+                }
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+    }
+}
 
 /// Dot-matrix treatment (`a-dots`) for the one hero instrument numeral per view (>= 48pt).
 struct DotMatrixText: View {
@@ -14,6 +132,7 @@ struct DotMatrixText: View {
             .font(DCFTypography.urbanist(fontSize, weight: .semibold))
             .monospacedDigit()
             .foregroundStyle(color)
+            .aldrinNumericTransition()
             .mask {
                 Canvas { context, size in
                     let cols = Int(ceil(size.width / pitch)) + 1
@@ -89,6 +208,7 @@ struct AldrinPlate<Content: View>: View {
 /// Tray (`a-tray`): quiet raised container grouping unequal plates with 8px gaps (`bgRaised`).
 struct AldrinTray<Content: View>: View {
     let palette: DCFPalette
+    var cornerRadius: CGFloat = DCFRadius.lg
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -96,7 +216,52 @@ struct AldrinTray<Content: View>: View {
             content()
         }
         .padding(DCFSpacing.xs)
-        .background(palette.bgRaised, in: RoundedRectangle(cornerRadius: DCFRadius.lg, style: .continuous))
+        .background(palette.bgRaised, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+/// Smooth sliding capsule pill switcher (`matchedGeometryEffect` + haptics) replacing flat iOS segmented controls.
+struct AldrinSegmentedPills<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let label: (Option) -> String
+    let palette: DCFPalette
+
+    @Namespace private var pillNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: DCFSpacing.xxs) {
+            ForEach(options) { opt in
+                let isSelected = opt == selection
+                Button {
+                    guard selection != opt else { return }
+                    AldrinHaptics.select()
+                    withAnimation(DCFMotion.fast(reduceMotion: reduceMotion)) {
+                        selection = opt
+                    }
+                } label: {
+                    Text(label(opt))
+                        .font(DCFTypography.appBody)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .padding(.horizontal, DCFSpacing.xs)
+                        .foregroundStyle(isSelected ? palette.onAction : palette.ink2)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(palette.action)
+                                    .matchedGeometryEffect(id: "aldrinActivePill", in: pillNS)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .frame(minHeight: DCFSpacing.touchTargetMin)
+        .background(palette.surface, in: Capsule())
     }
 }
 
@@ -118,7 +283,6 @@ struct AldrinMeshBackground: View {
                     endPoint: .bottomTrailing
                 )
 
-                // Safe near-black text zone at top-left
                 RadialGradient(
                     colors: [baseDark, baseDark.opacity(0.92), .clear],
                     center: UnitPoint(x: 0.14, y: 0.10),
@@ -126,7 +290,6 @@ struct AldrinMeshBackground: View {
                     endRadius: max(geo.size.width, geo.size.height) * 0.85
                 )
 
-                // Partner signal glow in bottom-right
                 RadialGradient(
                     colors: [colorB.opacity(0.68), .clear],
                     center: UnitPoint(x: 0.92, y: 0.96),
@@ -134,20 +297,21 @@ struct AldrinMeshBackground: View {
                     endRadius: geo.size.width * 0.55
                 )
 
-                // Crisp rim gleam top-right
                 RadialGradient(
                     colors: [Color.white.opacity(0.22), .clear],
                     center: UnitPoint(x: 0.98, y: 0.02),
                     startRadius: 2,
                     endRadius: geo.size.width * 0.42
                 )
+
+                AldrinSweepOverlay()
             }
         }
     }
 }
 
-/// Speedometer-style 240° dial instrument (`a-dial`):
-/// 50 radial tick marks (every 10th taller), 2px value arc, fading needle with signal-lit circle tip & halo, open center readout.
+/// Speedometer-style 240° dial instrument (`a-dial`) with 50 radial tick marks, thin 2px arc,
+/// fading needle with signal-lit circle tip & halo, and open center readout.
 struct AldrinDial: View {
     let progress: Double
     let valueWhole: String
@@ -175,7 +339,6 @@ struct AldrinDial: View {
                 let center = CGPoint(x: size.width / 2, y: size.height * 0.54)
                 let radius = min(size.width, size.height) * 0.45
 
-                // 50 tick marks across 240°
                 for i in 0...50 {
                     let frac = Double(i) / 50.0
                     let deg = startDeg + frac * sweepDeg
@@ -194,7 +357,6 @@ struct AldrinDial: View {
                     )
                 }
 
-                // Thin arc track (1px)
                 let arcR = radius - 16
                 var trackPath = Path()
                 trackPath.addArc(
@@ -206,7 +368,6 @@ struct AldrinDial: View {
                 )
                 ctx.stroke(trackPath, with: .color(trackColor), style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
-                // Signal value arc (2px)
                 var valPath = Path()
                 valPath.addArc(
                     center: center,
@@ -217,7 +378,6 @@ struct AldrinDial: View {
                 )
                 ctx.stroke(valPath, with: .color(activeColor), style: StrokeStyle(lineWidth: 2, lineCap: .round))
 
-                // Needle + signal-lit tip halo
                 let needleDeg = startDeg + sweepDeg * clamped
                 let needleRad = needleDeg * .pi / 180.0
                 let tip = CGPoint(x: center.x + cos(needleRad) * arcR, y: center.y + sin(needleRad) * arcR)
@@ -242,6 +402,7 @@ struct AldrinDial: View {
                         .font(DCFTypography.urbanist(42, weight: .ultraLight))
                         .monospacedDigit()
                         .foregroundStyle(primaryColor)
+                        .aldrinNumericTransition()
                     if !valueFraction.isEmpty {
                         Text(valueFraction)
                             .font(DCFTypography.urbanist(16, weight: .regular))
@@ -281,7 +442,7 @@ struct AldrinDial: View {
     }
 }
 
-/// Floating glass pill mobile dock (`a-dock--float`): icons only (no labels), active item grows out of pill in `action` fill.
+/// Floating glass pill mobile dock (`a-dock--float`): icons only, matched-geometry active circle, haptics.
 struct AldrinMobileDock: View {
     struct Item: Identifiable {
         let id: Int
@@ -296,6 +457,7 @@ struct AldrinMobileDock: View {
     @Binding var selectedIndex: Int
     let palette: DCFPalette
 
+    @Namespace private var dockNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -303,11 +465,23 @@ struct AldrinMobileDock: View {
             ForEach(items) { item in
                 let isSelected = item.id == selectedIndex
                 Button {
+                    guard selectedIndex != item.id else { return }
+                    AldrinHaptics.select()
                     withAnimation(DCFMotion.fast(reduceMotion: reduceMotion)) {
                         selectedIndex = item.id
                     }
                 } label: {
                     ZStack(alignment: .bottom) {
+                        if isSelected {
+                            Circle()
+                                .fill(palette.action)
+                                .matchedGeometryEffect(id: "dockSelectionOrb", in: dockNS)
+                                .shadow(color: palette.scrim.opacity(0.65), radius: 12, y: 6)
+                        } else {
+                            Circle()
+                                .fill(palette.glassFill)
+                        }
+
                         Image(systemName: item.systemName)
                             .font(.system(size: isSelected ? 22 : 18, weight: .regular))
                             .foregroundStyle(isSelected ? palette.onAction : palette.ink)
@@ -321,11 +495,6 @@ struct AldrinMobileDock: View {
                         }
                     }
                     .frame(width: isSelected ? 64 : 44, height: isSelected ? 64 : 44)
-                    .background(
-                        Circle()
-                            .fill(isSelected ? palette.action : palette.glassFill)
-                    )
-                    .shadow(color: isSelected ? palette.scrim.opacity(0.65) : .clear, radius: 12, y: 6)
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, isSelected ? -6 : 0)
