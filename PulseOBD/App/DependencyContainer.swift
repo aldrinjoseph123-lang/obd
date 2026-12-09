@@ -8,6 +8,8 @@ final class DependencyContainer {
     let tripRepository: TripRepository
     let replayController: ReplayController
     let metricKitObserver: MetricKitObserver
+    let syncQueue: SyncQueueRepository
+    let notificationManager: SafetyNotificationManager
     let sessionManager: SessionManager
 
     init() {
@@ -17,13 +19,17 @@ final class DependencyContainer {
         let repo = TripRepository()
         let replay = ReplayController(telemetryEngine: engine, telemetryPublisher: publisher)
         let metricKit = MetricKitObserver()
+        let syncQueue = SyncQueueRepository()
+        let notificationManager = SafetyNotificationManager()
         let session = SessionManager(
             bleManager: ble,
             telemetryEngine: engine,
             telemetryPublisher: publisher,
             tripRepository: repo,
             replayController: replay,
-            metricKitObserver: metricKit
+            metricKitObserver: metricKit,
+            syncQueue: syncQueue,
+            notificationManager: notificationManager
         )
 
         self.bleManager = ble
@@ -32,6 +38,8 @@ final class DependencyContainer {
         self.tripRepository = repo
         self.replayController = replay
         self.metricKitObserver = metricKit
+        self.syncQueue = syncQueue
+        self.notificationManager = notificationManager
         self.sessionManager = session
     }
 }

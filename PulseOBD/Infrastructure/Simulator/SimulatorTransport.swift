@@ -52,6 +52,7 @@ actor SimulatorTransport: OBDTransport {
         if cmd == "ATZ" { return "ELM327 v1.5 (PulseOBD Simulator)" }
         if cmd == "ATI" { return "ELM327 v1.5" }
         if cmd == "STI" { return "STN2120 v5.6.5" }
+        if cmd == "STSL" { return "OK" }
         if cmd.hasPrefix("ATE") || cmd.hasPrefix("ATL") || cmd.hasPrefix("ATS") || cmd.hasPrefix("ATH") ||
             cmd.hasPrefix("ATAT") || cmd.hasPrefix("ATST") || cmd.hasPrefix("ATSP") || cmd.hasPrefix("ATFC") ||
             cmd == "ATAL" || cmd == "ATCFC1" {

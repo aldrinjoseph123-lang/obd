@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct TripDetailAndReplayView: View {
     let manifest: TripManifest
@@ -15,6 +16,7 @@ struct TripDetailAndReplayView: View {
     @State private var integrity: TripIntegrity?
     @State private var selectedChartSensorId: String = "01:0C"
     @State private var exportURL: URL?
+    @State private var envelopeCopyStatus: String?
     @State private var isLoading = true
 
     var body: some View {
@@ -182,6 +184,21 @@ struct TripDetailAndReplayView: View {
                 if let integrity {
                     LabeledContent("Raw capture", value: "\(integrity.rawFrameCount) frames (\(integrity.rawBytesLength) B)")
                     LabeledContent("Raw SHA-256", value: String(integrity.rawCaptureSHA256.prefix(16)) + "…")
+                }
+                Button("Copy Unified Sync Envelope (v2.0)") {
+                    Task {
+                        if let json = await session.buildEnvelopeJSON(for: manifest) {
+                            UIPasteboard.general.string = json
+                            envelopeCopyStatus = "Columnar envelope JSON copied to clipboard."
+                        } else {
+                            envelopeCopyStatus = "Unable to build envelope for this trip."
+                        }
+                    }
+                }
+                if let envelopeCopyStatus {
+                    Text(envelopeCopyStatus)
+                        .font(DCFTypography.label)
+                        .foregroundStyle(palette.info)
                 }
             }
         }

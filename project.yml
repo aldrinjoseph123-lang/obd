@@ -62,6 +62,8 @@ targets:
         NSBluetoothPeripheralUsageDescription: "PulseOBD uses Bluetooth Low Energy to communicate with your OBD-II adapter."
         UIBackgroundModes:
           - bluetooth-central
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.pulseobd.ios.sync
     scheme:
       testTargets:
         - PulseOBDTests

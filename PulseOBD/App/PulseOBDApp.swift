@@ -1,4 +1,5 @@
 import SwiftUI
+import BackgroundTasks
 
 @main
 struct PulseOBDApp: App {
@@ -10,6 +11,23 @@ struct PulseOBDApp: App {
         let c = DependencyContainer()
         self.container = c
         _session = StateObject(wrappedValue: c.sessionManager)
+
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: SyncQueueRepository.backgroundTaskIdentifier,
+            using: nil
+        ) { task in
+            guard let appRefresh = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            let flushTask = Task {
+                await c.sessionManager.performBackgroundSyncTask()
+                appRefresh.setTaskCompleted(success: true)
+            }
+            appRefresh.expirationHandler = {
+                flushTask.cancel()
+            }
+        }
     }
 
     var body: some Scene {

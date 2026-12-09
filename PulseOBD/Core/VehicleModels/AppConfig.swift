@@ -160,8 +160,14 @@ struct AppConfig: Codable, Sendable {
     var adaptiveTiming: Bool = true
     var autoReconnect: Bool = true
     var maxStoredTrips: Int = 25
+    var cloudSyncEndpointURL: String? = nil
+    var localOnlyPrivacyMode: Bool? = nil
     var lastAdapterName: String?
     var lastAdapterUUID: String?
+
+    var isLocalOnlyPrivacyEnabled: Bool {
+        localOnlyPrivacyMode ?? true
+    }
 
     static let defaultPages: [DashboardPage] = [
         DashboardPage(

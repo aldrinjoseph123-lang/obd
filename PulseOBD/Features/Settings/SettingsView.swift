@@ -8,8 +8,23 @@ struct SettingsView: View {
     let palette: DCFPalette
 
     @State private var backupMessage: String?
+    @State private var syncStatusMessage: String?
     @State private var showRestorePagesConfirm = false
     @State private var showResetAllConfirm = false
+
+    private var localOnlyBinding: Binding<Bool> {
+        Binding(
+            get: { session.config.isLocalOnlyPrivacyEnabled },
+            set: { session.config.localOnlyPrivacyMode = $0 }
+        )
+    }
+
+    private var endpointURLBinding: Binding<String> {
+        Binding(
+            get: { session.config.cloudSyncEndpointURL ?? "" },
+            set: { session.config.cloudSyncEndpointURL = $0.isEmpty ? nil : $0 }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -34,6 +49,49 @@ struct SettingsView: View {
                     Text("The latest completed trip is protected from automatic cleanup. Recordings use CompleteUntilFirstUserAuthentication protection.")
                         .font(DCFTypography.label)
                         .foregroundStyle(palette.ink2)
+                }
+
+                Section("Notifications and sync") {
+                    LabeledContent("Safety notifications", value: notificationStatusLabel)
+                    Button("Enable time-sensitive alerts") {
+                        Task {
+                            let granted = await session.notificationManager.requestAuthorization()
+                            syncStatusMessage = granted
+                                ? "Critical alert notifications enabled."
+                                : "Notification access not granted in iOS Settings."
+                        }
+                    }
+                    if !session.activeAnomalies.isEmpty {
+                        Button("Clear pinned safety alerts") {
+                            session.clearSafetyNotifications()
+                            syncStatusMessage = "Pinned anomaly alerts cleared."
+                        }
+                    }
+                    Toggle("Local-only privacy mode", isOn: localOnlyBinding)
+                    if !session.config.isLocalOnlyPrivacyEnabled {
+                        TextField("HTTPS sync endpoint URL", text: endpointURLBinding)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                    LabeledContent("Pending sync envelopes", value: "\(session.pendingSyncCount)")
+                    LabeledContent(
+                        "Sync queue size",
+                        value: ByteCountFormatter.string(fromByteCount: session.syncStorageBytes, countStyle: .file)
+                    )
+                    Button("Flush pending sync queue") {
+                        Task {
+                            let uploaded = await session.flushSyncQueueNow()
+                            syncStatusMessage = session.config.isLocalOnlyPrivacyEnabled
+                                ? "Local-only privacy mode is active; uploads stay disabled."
+                                : "Uploaded \(uploaded) queued envelope(s)."
+                        }
+                    }
+                    if let syncStatusMessage {
+                        Text(syncStatusMessage)
+                            .font(DCFTypography.label)
+                            .foregroundStyle(palette.info)
+                    }
                 }
 
                 Section("Appearance and shift light") {
@@ -104,6 +162,17 @@ struct SettingsView: View {
             .confirmationDialog("Reset all settings and dashboards to defaults?", isPresented: $showResetAllConfirm, titleVisibility: .visible) {
                 Button("Reset settings", role: .destructive) { session.restoreAllDefaults() }
             }
+        }
+    }
+
+    private var notificationStatusLabel: String {
+        switch session.notificationManager.authorizationStatus {
+        case .authorized: return "Enabled"
+        case .provisional: return "Provisional"
+        case .ephemeral: return "Ephemeral"
+        case .denied: return "Denied"
+        case .notDetermined: return "Not requested"
+        @unknown default: return "Unknown"
         }
     }
 }

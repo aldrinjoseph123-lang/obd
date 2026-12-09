@@ -73,6 +73,9 @@ struct AppCoordinatorView: View {
         }
         .onChange(of: scenePhase) { phase in
             session.setBackgroundMode(phase == .background)
+            if phase == .background {
+                session.scheduleBackgroundSyncIfNeeded()
+            }
         }
     }
 

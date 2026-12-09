@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import AudioToolbox
+import BackgroundTasks
 
 /// Coordinates transport lifecycle, ELM327 polling, continuous trip recording, replay, alerts, and configuration.
 @MainActor
@@ -23,6 +24,9 @@ final class SessionManager: ObservableObject {
     @Published private(set) var dtcs: [DiagnosticTroubleCode] = []
     @Published private(set) var isScanningDTCs: Bool = false
     @Published private(set) var recoveredAlertBanner: String?
+    @Published private(set) var lastIgnitionNote: String?
+    @Published private(set) var pendingSyncCount: Int = 0
+    @Published private(set) var syncStorageBytes: Int64 = 0
 
     let bleManager: LiveBLEManager
     let telemetryEngine: TelemetryEngine
@@ -30,14 +34,21 @@ final class SessionManager: ObservableObject {
     let tripRepository: TripRepository
     let replayController: ReplayController
     let metricKitObserver: MetricKitObserver
+    let syncQueue: SyncQueueRepository
+    let notificationManager: SafetyNotificationManager
 
     private let scheduler = TieredScheduler()
     private let conditioner = SignalConditioner()
+    private let ignitionMonitor = IgnitionMonitor()
     private var elmClient: ELM327Client?
     private var activeRecorder: TripRecorder?
     private var pollingTask: Task<Void, Never>?
     private var baroLastFetched: Date = .distantPast
     private var lastAlertTrigger: [String: Date] = [:]
+    private var sessionDeltaEvents: [EnvelopeEvent] = []
+    private var previousAnomalyIds: Set<String> = []
+    private var envelopeSeq: Int = 0
+    private var sessionStartedAt: Date = Date()
     private let configKey = "pulseobd.appconfig.v2"
 
     init(
@@ -46,7 +57,9 @@ final class SessionManager: ObservableObject {
         telemetryPublisher: TelemetryPublisher,
         tripRepository: TripRepository,
         replayController: ReplayController,
-        metricKitObserver: MetricKitObserver
+        metricKitObserver: MetricKitObserver,
+        syncQueue: SyncQueueRepository = SyncQueueRepository(),
+        notificationManager: SafetyNotificationManager = SafetyNotificationManager()
     ) {
         self.bleManager = bleManager
         self.telemetryEngine = telemetryEngine
@@ -54,6 +67,8 @@ final class SessionManager: ObservableObject {
         self.tripRepository = tripRepository
         self.replayController = replayController
         self.metricKitObserver = metricKitObserver
+        self.syncQueue = syncQueue
+        self.notificationManager = notificationManager
 
         if let data = UserDefaults.standard.data(forKey: configKey),
            let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) {
@@ -74,6 +89,8 @@ final class SessionManager: ObservableObject {
         if !tripRepository.recoveredTripIds.isEmpty {
             recoveredAlertBanner = "Recovered \(tripRepository.recoveredTripIds.count) interrupted trip(s) from storage."
         }
+        await notificationManager.refreshAuthorizationStatus()
+        await refreshSyncStats()
     }
 
     var allSensors: [OBDSensor] {
@@ -159,6 +176,14 @@ final class SessionManager: ObservableObject {
         await telemetryEngine.reset()
         await scheduler.reset()
         await conditioner.reset()
+        await ignitionMonitor.reset()
+        sessionDeltaEvents.removeAll()
+        previousAnomalyIds.removeAll()
+        envelopeSeq = 0
+        sessionStartedAt = Date()
+        lastIgnitionNote = nil
+        activeAnomalies = []
+        notificationManager.syncAnomalies([])
         telemetryPublisher.enableVSyncInterpolation = config.theme.smoothGauges
         telemetryPublisher.startCoalescing()
 
@@ -209,10 +234,13 @@ final class SessionManager: ObservableObject {
             elmClient = nil
         }
         if let recorder = activeRecorder {
-            _ = await recorder.finalize(status: .completed)
+            let finalizedManifest = await recorder.finalize(status: .completed)
             activeRecorder = nil
             await tripRepository.recoverAndReload()
             tripRepository.enforceRetention(maxTrips: config.maxStoredTrips)
+            if let finalizedManifest {
+                await enqueueSyncEnvelope(for: finalizedManifest)
+            }
         }
         if !lifecycleState.isReplaying {
             lifecycleState = .idle
@@ -351,11 +379,142 @@ final class SessionManager: ObservableObject {
         let result = await conditioner.ingest(batchReadings)
         latestDeltaTick = result.deltaTick
         activeAnomalies = result.anomalies
+        notificationManager.syncAnomalies(result.anomalies)
+        captureEnvelopeEvents(deltaTick: result.deltaTick, anomalies: result.anomalies)
 
         await telemetryEngine.ingest(result.conditioned)
         let snap = await telemetryEngine.currentSnapshot()
         await recorder.recordDecodedReadings(result.conditioned, currentHz: snap.samplingHz)
         evaluateAlerts(snapshot: snap)
+
+        let ignition = await ignitionMonitor.evaluate(
+            rpm: snap.values["01:0C"],
+            voltage: snap.values["01:42"],
+            timestamp: Date().timeIntervalSince1970
+        )
+        if ignition.shouldEnterLowPowerSleep {
+            lastIgnitionNote = ignition.reason
+            await recorder.recordDiagnosticEvent(
+                DiagnosticEventRecord(
+                    category: .connection,
+                    severity: .info,
+                    command: capabilityMatrix?.adapter.supportsLowPowerSleep == true ? "STSL" : nil,
+                    message: ignition.reason ?? "Ignition off detected; finalizing trip"
+                )
+            )
+            if capabilityMatrix?.adapter.supportsLowPowerSleep == true {
+                _ = try? await client.sendCommand("STSL", timeoutSeconds: 1.0)
+            }
+            Task { await self.disconnect() }
+        }
+    }
+
+    private func captureEnvelopeEvents(deltaTick: DeltaTelemetryTick?, anomalies: [ActiveAnomalyState]) {
+        let nowMs = Int64(Date().timeIntervalSince(sessionStartedAt) * 1000.0)
+        if let tick = deltaTick, !tick.deltas.isEmpty || tick.isKeyframe {
+            envelopeSeq += 1
+            sessionDeltaEvents.append(
+                EnvelopeEvent(
+                    seq: envelopeSeq,
+                    tsOffsetMs: nowMs,
+                    type: tick.isKeyframe ? "keyframe" : "delta",
+                    deltas: tick.deltas,
+                    metric: nil,
+                    severity: nil,
+                    value: nil
+                )
+            )
+        }
+
+        let currentIds = Set(anomalies.map(\.id))
+        for anomaly in anomalies where !previousAnomalyIds.contains(anomaly.id) {
+            envelopeSeq += 1
+            sessionDeltaEvents.append(
+                EnvelopeEvent(
+                    seq: envelopeSeq,
+                    tsOffsetMs: nowMs,
+                    type: "anomaly",
+                    deltas: nil,
+                    metric: anomaly.spec.sensorId,
+                    severity: "critical",
+                    value: anomaly.currentValue
+                )
+            )
+        }
+        previousAnomalyIds = currentIds
+    }
+
+    // MARK: - Unified Sync Envelope & Background Upload
+
+    private func enqueueSyncEnvelope(for manifest: TripManifest) async {
+        let details = await tripRepository.loadDiagnosticDetails(for: manifest.tripId)
+        let ambient = telemetryPublisher.snapshot.values["01:46"]
+        let syncMode = config.isLocalOnlyPrivacyEnabled ? "offline_batch" : "live_stream"
+        let envelope = UnifiedEnvelopeBuilder.build(
+            manifest: manifest,
+            capabilityMatrix: capabilityMatrix,
+            samples: details.samples,
+            deltaEvents: sessionDeltaEvents,
+            ambientTempC: ambient,
+            syncMode: syncMode
+        )
+        try? await syncQueue.enqueue(envelope)
+        await syncQueue.evictAckedIfNeeded()
+        await refreshSyncStats()
+        scheduleBackgroundSyncIfNeeded()
+    }
+
+    func refreshSyncStats() async {
+        let counts = await syncQueue.allCounts()
+        pendingSyncCount = counts.pending
+        syncStorageBytes = counts.totalBytes
+    }
+
+    @discardableResult
+    func flushSyncQueueNow() async -> Int {
+        guard !config.isLocalOnlyPrivacyEnabled else {
+            await refreshSyncStats()
+            return 0
+        }
+        let uploaded = await syncQueue.flushToCloudIfConfigured(endpointURLString: config.cloudSyncEndpointURL)
+        await refreshSyncStats()
+        return uploaded
+    }
+
+    func scheduleBackgroundSyncIfNeeded() {
+        guard !config.isLocalOnlyPrivacyEnabled,
+              let url = config.cloudSyncEndpointURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !url.isEmpty else { return }
+        let request = BGAppRefreshTaskRequest(identifier: SyncQueueRepository.backgroundTaskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    func performBackgroundSyncTask() async {
+        _ = await flushSyncQueueNow()
+        await refreshSyncStats()
+    }
+
+    func clearSafetyNotifications() {
+        notificationManager.clearAllAlerts()
+        activeAnomalies = []
+    }
+
+    func buildEnvelopeJSON(for manifest: TripManifest) async -> String? {
+        let details = await tripRepository.loadDiagnosticDetails(for: manifest.tripId)
+        let envelope = UnifiedEnvelopeBuilder.build(
+            manifest: manifest,
+            capabilityMatrix: capabilityMatrix,
+            samples: details.samples,
+            deltaEvents: [],
+            ambientTempC: details.samples.last(where: { $0.sensorId == "01:46" })?.value,
+            syncMode: config.isLocalOnlyPrivacyEnabled ? "offline_batch" : "live_stream"
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(envelope) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private func pollSingle(_ sensor: OBDSensor, client: ELM327Client, recorder: TripRecorder) async -> DecodedReading? {
