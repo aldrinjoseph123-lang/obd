@@ -69,12 +69,14 @@ jobs:
             fi
           ) &
           WATCHDOG_PID=$!
+          set +e
           wait $XCODE_PID
           STATUS=$?
+          set -e
           kill $WATCHDOG_PID 2>/dev/null || true
           cat test.log
           if [ $STATUS -ne 0 ]; then
-            grep -E "error:|fatal error:|failed|Failing tests:|Test Case" test.log | tail -n 20 | while IFS= read -r line; do
+            grep -E "error:|fatal error:|failed|Failing tests:|Test Case|Test case" test.log | tail -n 25 | while IFS= read -r line; do
               echo "::error::TEST: ${line}"
             done
             exit $STATUS
@@ -82,6 +84,7 @@ jobs:
           echo "::notice::$(grep -E 'Executed [0-9]+ tests' test.log | tail -n 1)"
 
       - name: Collect UI Screenshots from Simulator
+        if: always()
         run: |
           mkdir -p ui-screenshots
           APP_DATA=$(xcrun simctl get_app_container "$SIM_ID" com.pulseobd.ios data 2>/dev/null || true)
@@ -95,12 +98,14 @@ jobs:
           echo "::notice::SCREENSHOTS: $(ls -1 ui-screenshots | tr '\n' ' ')"
 
       - name: Upload UI Screenshots Artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: PulseOBD-ui-screenshots
           path: ui-screenshots/*.png
 
       - name: Publish Visual Validation Screenshots Branch
+        if: always()
         run: |
           if ls ui-screenshots/*.png >/dev/null 2>&1; then
             TMP_REPO=$(mktemp -d)

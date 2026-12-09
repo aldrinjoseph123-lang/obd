@@ -87,7 +87,7 @@ final class VisualSnapshotTests: XCTestCase {
         // 1. Live App Coordinator Shell (Night + Lime + Floating Dock)
         session.config.theme.appearanceMode = .opsDark
         session.config.theme.signal = .lime
-        let coordImg = renderSnapshot(
+        let coordImg = await renderSnapshot(
             AppCoordinatorView(
                 session: session,
                 publisher: publisher,
@@ -102,7 +102,7 @@ final class VisualSnapshotTests: XCTestCase {
         assertPixelBrightness(coordImg, expectDarkBackground: true, label: "Night dashboard")
 
         // 2. Dashboard in Day + Orange Signal
-        let dayDashImg = renderSnapshot(
+        let dayDashImg = await renderSnapshot(
             DashboardView(publisher: publisher, replayController: replay, palette: dayOrange)
                 .environmentObject(session),
             colorScheme: .light,
@@ -111,7 +111,7 @@ final class VisualSnapshotTests: XCTestCase {
         assertPixelBrightness(dayDashImg, expectDarkBackground: false, label: "Day dashboard")
 
         // 3. Vehicle Health Stage & Architectural Diagram
-        let vehImg = renderSnapshot(
+        let vehImg = await renderSnapshot(
             VehicleView(publisher: publisher, palette: nightLime)
                 .environmentObject(session),
             colorScheme: .dark,
@@ -120,7 +120,7 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(vehImg, label: "Vehicle view")
 
         // 4. Trips Archive & Hero Card
-        let tripsImg = renderSnapshot(
+        let tripsImg = await renderSnapshot(
             TripsView(tripRepository: repo, replayController: replay, palette: nightLime)
                 .environmentObject(session),
             colorScheme: .dark,
@@ -129,7 +129,7 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(tripsImg, label: "Trips view")
 
         // 5. Trip Detail & Breakpoint Replay Inspector
-        let replayDetailImg = renderSnapshot(
+        let replayDetailImg = await renderSnapshot(
             NavigationStack {
                 TripDetailAndReplayView(
                     manifest: manifest,
@@ -145,7 +145,7 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(replayDetailImg, label: "Replay detail view")
 
         // 6. Settings (Night/Day preview + 6-Signal Orbit + Storage Segmented Bar + AJ Monogram)
-        let settingsImg = renderSnapshot(
+        let settingsImg = await renderSnapshot(
             SettingsView(tripRepository: repo, metricKitObserver: metricKit, palette: nightLime)
                 .environmentObject(session),
             colorScheme: .dark,
@@ -154,7 +154,7 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(settingsImg, label: "Settings view")
 
         // 7. Connection Radar & Adapter Discovery Sheet
-        let connImg = renderSnapshot(
+        let connImg = await renderSnapshot(
             ConnectionSheetView(bleManager: ble, tripRepository: repo, palette: nightLime)
                 .environmentObject(session),
             colorScheme: .dark,
@@ -167,10 +167,14 @@ final class VisualSnapshotTests: XCTestCase {
         _ view: V,
         colorScheme: ColorScheme,
         name: String
-    ) -> UIImage {
+    ) async -> UIImage {
         let size = CGSize(width: 393, height: 852)
+        let groundUIColor: UIColor = (colorScheme == .dark)
+            ? .black
+            : UIColor(red: 231.0 / 255.0, green: 232.0 / 255.0, blue: 234.0 / 255.0, alpha: 1.0)
         let host = UIHostingController(rootView: view.preferredColorScheme(colorScheme))
         host.overrideUserInterfaceStyle = (colorScheme == .dark ? .dark : .light)
+        host.view.backgroundColor = groundUIColor
 
         let window: UIWindow
         if let activeScene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
@@ -179,6 +183,7 @@ final class VisualSnapshotTests: XCTestCase {
         } else {
             window = UIWindow(frame: CGRect(origin: .zero, size: size))
         }
+        window.backgroundColor = groundUIColor
         window.rootViewController = host
         window.makeKeyAndVisible()
 
@@ -186,8 +191,8 @@ final class VisualSnapshotTests: XCTestCase {
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
 
-        // Let .aldrinRise animations & async tasks settle before snapshot capture
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.65))
+        // Let .aldrinRise animations & async tasks settle cleanly without blocking cooperative concurrency
+        try? await Task.sleep(nanoseconds: 650_000_000)
         host.view.layoutIfNeeded()
 
         let format = UIGraphicsImageRendererFormat()
