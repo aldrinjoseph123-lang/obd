@@ -234,13 +234,11 @@ final class SessionManager: ObservableObject {
             elmClient = nil
         }
         if let recorder = activeRecorder {
-            let finalizedManifest = await recorder.finalize(status: .completed)
+            let (finalizedManifest, _) = await recorder.finalize(status: .completed)
             activeRecorder = nil
             await tripRepository.recoverAndReload()
             tripRepository.enforceRetention(maxTrips: config.maxStoredTrips)
-            if let finalizedManifest {
-                await enqueueSyncEnvelope(for: finalizedManifest)
-            }
+            await enqueueSyncEnvelope(for: finalizedManifest)
         }
         if !lifecycleState.isReplaying {
             lifecycleState = .idle
