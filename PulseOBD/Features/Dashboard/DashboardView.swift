@@ -39,6 +39,20 @@ struct DashboardView: View {
                         }
                     }
 
+                    let anomalySensors = Set(session.activeAnomalies.map(\.spec.sensorId))
+                    let filteredBaselineAlerts = session.baselineAlerts.filter { !anomalySensors.contains($0.sensorId) }
+                    if !filteredBaselineAlerts.isEmpty {
+                        ForEach(filteredBaselineAlerts) { alert in
+                            DCFWarningCard(
+                                isCritical: alert.tier == .urgent,
+                                cause: "\(alert.title) · \(alert.tier.rawValue)",
+                                impact: "\(alert.message) \(alert.recommendedAction)",
+                                actionTitle: nil,
+                                palette: palette
+                            )
+                        }
+                    }
+
                     if !session.activeAlertMessages.isEmpty {
                         ForEach(Array(session.activeAlertMessages.values), id: \.self) { msg in
                             DCFWarningCard(

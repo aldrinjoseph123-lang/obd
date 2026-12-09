@@ -27,6 +27,8 @@ final class SessionManager: ObservableObject {
     @Published private(set) var lastIgnitionNote: String?
     @Published private(set) var pendingSyncCount: Int = 0
     @Published private(set) var syncStorageBytes: Int64 = 0
+    @Published private(set) var baselineAlerts: [TieredBaselineAlert] = []
+    @Published private(set) var baselineSummary: BaselineCalibrationSummary = BaselineCalibrationSummary()
 
     let bleManager: LiveBLEManager
     let telemetryEngine: TelemetryEngine
@@ -40,6 +42,7 @@ final class SessionManager: ObservableObject {
     private let scheduler = TieredScheduler()
     private let conditioner = SignalConditioner()
     private let ignitionMonitor = IgnitionMonitor()
+    private let baseliner = EnvironmentalBaseliner()
     private var elmClient: ELM327Client?
     private var activeRecorder: TripRecorder?
     private var pollingTask: Task<Void, Never>?
@@ -89,6 +92,8 @@ final class SessionManager: ObservableObject {
         if !tripRepository.recoveredTripIds.isEmpty {
             recoveredAlertBanner = "Recovered \(tripRepository.recoveredTripIds.count) interrupted trip(s) from storage."
         }
+        await baseliner.configure(vin: capabilityMatrix?.vehicle.vin, vehicleName: config.vehicleProfile.name)
+        baselineSummary = await baseliner.currentSummary()
         await notificationManager.refreshAuthorizationStatus()
         await refreshSyncStats()
     }
@@ -211,6 +216,9 @@ final class SessionManager: ObservableObject {
         }
         self.capabilityMatrix = matrix
         self.supportedStandardPIDs = matrix.activeStandardPIDs
+        await baseliner.configure(vin: matrix.vehicle.vin, vehicleName: config.vehicleProfile.name)
+        baselineSummary = await baseliner.currentSummary()
+        baselineAlerts = []
         if matrix.recommendedBatchSize == 1 {
             config.singlePidAdapters = true
         }
@@ -234,6 +242,7 @@ final class SessionManager: ObservableObject {
             elmClient = nil
         }
         if let recorder = activeRecorder {
+            await baseliner.flushToDisk()
             let (finalizedManifest, _) = await recorder.finalize(status: .completed)
             activeRecorder = nil
             await tripRepository.recoverAndReload()
@@ -379,6 +388,14 @@ final class SessionManager: ObservableObject {
         activeAnomalies = result.anomalies
         notificationManager.syncAnomalies(result.anomalies)
         captureEnvelopeEvents(deltaTick: result.deltaTick, anomalies: result.anomalies)
+
+        let baselineOutput = await baseliner.process(
+            readings: result.conditioned,
+            hasActiveDTCs: !dtcs.isEmpty,
+            hasExternalAnomalies: !result.anomalies.isEmpty
+        )
+        baselineAlerts = baselineOutput.alerts
+        baselineSummary = baselineOutput.summary
 
         await telemetryEngine.ingest(result.conditioned)
         let snap = await telemetryEngine.currentSnapshot()

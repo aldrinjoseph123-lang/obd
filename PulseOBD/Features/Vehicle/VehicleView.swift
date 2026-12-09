@@ -55,6 +55,35 @@ struct VehicleView: View {
                     } label: {
                         Label("Interactive 3D Elantra N", systemImage: "car.side")
                     }
+
+                    DisclosureGroup("Environmental baseline (Pro)") {
+                        let summary = session.baselineSummary
+                        LabeledContent("Fingerprint", value: summary.vehicleDescription.isEmpty ? session.config.vehicleProfile.name : summary.vehicleDescription)
+                        LabeledContent("Operating regime", value: summary.currentRegime.rawValue)
+                        LabeledContent("Climate context", value: summary.climateZone.rawValue)
+                        LabeledContent(
+                            "Calibration",
+                            value: summary.isCalibrated
+                                ? "Locked (\(summary.calibratedRegimeCount)/4 regimes)"
+                                : "Learning (\(summary.totalSamplesCollected) samples)"
+                        )
+                        LabeledContent(
+                            "Adaptation",
+                            value: summary.isAdaptationFrozen ? (summary.freezeReason ?? "Frozen") : "Adapting cleanly"
+                        )
+                        if let coolantStats = summary.regimeStats["\(summary.currentRegime.rawValue)|01:05"] {
+                            LabeledContent(
+                                "Coolant baseline",
+                                value: String(format: "%.1f °C (5–95%% %.0f–%.0f, MAD %.1f)", coolantStats.median, coolantStats.p05, coolantStats.p95, coolantStats.mad)
+                            )
+                        }
+                        if let voltStats = summary.regimeStats["\(summary.currentRegime.rawValue)|01:42"] {
+                            LabeledContent(
+                                "Alternator baseline",
+                                value: String(format: "%.2f V (MAD %.2f)", voltStats.median, voltStats.mad)
+                            )
+                        }
+                    }
                 }
 
                 Section("Trouble codes (DTC)") {
