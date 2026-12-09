@@ -47,8 +47,9 @@ final class FormulaAndParserTests: XCTestCase {
 
     func testDCFThemeTokensLoad() {
         let doc = DCFThemeDocument.loaded
-        XCTAssertEqual(doc.theme.accent, "#FF7A3D")
-        XCTAssertEqual(doc.color.opsDark.bg, "#0A0A0B")
-        XCTAssertEqual(doc.color.calmLight.bg, "#F4F4F2")
+        XCTAssertEqual(doc.theme.mode, "instrument")
+        XCTAssertEqual(doc.theme.defaultSignal, "lime")
+        XCTAssertEqual(doc.color.opsDark.bg, "#000000")
+        XCTAssertEqual(doc.color.calmLight.bg, "#e7e8ea")
     }
 }

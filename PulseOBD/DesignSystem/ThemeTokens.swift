@@ -139,6 +139,8 @@ struct DCFThemeDocument: Decodable, Sendable {
     struct ThemeBlock: Decodable, Sendable {
         let name: String
         let mode: String
+        let defaultTheme: String
+        let defaultSignal: String
         let fontFamily: String
     }
     struct ColorRamp: Decodable, Sendable {
@@ -183,7 +185,7 @@ struct DCFThemeDocument: Decodable, Sendable {
             return doc
         }
         return DCFThemeDocument(
-            theme: ThemeBlock(name: "PulseOBD · Aldrin Design System", mode: "instrument", fontFamily: "Urbanist"),
+            theme: ThemeBlock(name: "PulseOBD · Aldrin Design System", mode: "instrument", defaultTheme: "dark", defaultSignal: "lime", fontFamily: "Urbanist"),
             color: ColorBlock(
                 calmLight: ColorRamp(
                     bg: "#e7e8ea", bgRaised: "#eff0f1", surface: "#ffffff", surface2: "#f2f2f3",
