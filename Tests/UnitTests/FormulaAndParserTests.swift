@@ -31,9 +31,12 @@ final class FormulaAndParserTests: XCTestCase {
         XCTAssertEqual(map[0x0D], [0x55])
         XCTAssertEqual(map[0x05], [0x82])
 
-        // DTC parsing
-        let dtcs = CANFrameParser.parseDTCs(rawReply: "7E8 04 43 01 03 00", isPending: false)
+        // DTC parsing (ISO 15765-4 Mode 03 includes DTC count byte after 0x43)
+        let dtcs = CANFrameParser.parseDTCs(rawReply: "7E8 04 43 01 01 03", isPending: false)
         XCTAssertEqual(dtcs.map(\.code), ["P0103"])
+
+        let misfire = CANFrameParser.parseDTCs(rawReply: "7E8 04 43 01 03 00", isPending: false)
+        XCTAssertEqual(misfire.map(\.code), ["P0300"])
     }
 
     func testNoDataProducesTypedError() {
