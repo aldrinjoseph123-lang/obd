@@ -58,8 +58,8 @@ final class SessionManager: ObservableObject {
         tripRepository: TripRepository,
         replayController: ReplayController,
         metricKitObserver: MetricKitObserver,
-        syncQueue: SyncQueueRepository = SyncQueueRepository(),
-        notificationManager: SafetyNotificationManager = SafetyNotificationManager()
+        syncQueue: SyncQueueRepository? = nil,
+        notificationManager: SafetyNotificationManager? = nil
     ) {
         self.bleManager = bleManager
         self.telemetryEngine = telemetryEngine
@@ -67,8 +67,8 @@ final class SessionManager: ObservableObject {
         self.tripRepository = tripRepository
         self.replayController = replayController
         self.metricKitObserver = metricKitObserver
-        self.syncQueue = syncQueue
-        self.notificationManager = notificationManager
+        self.syncQueue = syncQueue ?? SyncQueueRepository()
+        self.notificationManager = notificationManager ?? SafetyNotificationManager()
 
         if let data = UserDefaults.standard.data(forKey: configKey),
            let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) {
