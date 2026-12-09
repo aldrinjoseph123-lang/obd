@@ -3,7 +3,6 @@ options:
   bundleIdPrefix: com.pulseobd
   deploymentTarget:
     iOS: "16.0"
-  xcodeVersion: "15.4"
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -20,21 +19,21 @@ targets:
     sources:
       - path: PulseOBD
         excludes:
-          - "Resources/**"
           - "Info.plist"
           - "**/*.md"
-    resources:
-      - path: PulseOBD/Resources/elantra_n.glb
-      - path: PulseOBD/Resources/Urbanist-Roman.ttf
-      - path: PulseOBD/Resources/Urbanist-Italic.ttf
-      - path: PulseOBD/Resources/OFL-Urbanist.txt
-      - path: PulseOBD/Resources/Assets.xcassets
     info:
       path: PulseOBD/Info.plist
       properties:
+        CFBundleDevelopmentRegion: en
         CFBundleDisplayName: PulseOBD
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundlePackageType: APPL
         CFBundleShortVersionString: "1.0-test25"
         CFBundleVersion: "25"
+        LSRequiresIPhoneOS: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UILaunchScreen:
