@@ -1,0 +1,461 @@
+import Foundation
+import SwiftUI
+import UIKit
+import AudioToolbox
+
+/// Coordinates transport lifecycle, ELM327 polling, continuous trip recording, replay, alerts, and configuration.
+@MainActor
+final class SessionManager: ObservableObject {
+    @Published var config: AppConfig {
+        didSet { saveConfig() }
+    }
+    @Published var activePageIndex: Int = 0
+    @Published var isCustomisingDashboard: Bool = false
+    @Published var isShowingConnectionSheet: Bool = false
+
+    @Published private(set) var lifecycleState: SessionLifecycleState = .idle
+    @Published private(set) var supportedStandardPIDs: Set<String> = []
+    @Published private(set) var activeAlertMessages: [String: String] = [:]
+    @Published private(set) var dtcs: [DiagnosticTroubleCode] = []
+    @Published private(set) var isScanningDTCs: Bool = false
+    @Published private(set) var recoveredAlertBanner: String?
+
+    let bleManager: LiveBLEManager
+    let telemetryEngine: TelemetryEngine
+    let telemetryPublisher: TelemetryPublisher
+    let tripRepository: TripRepository
+    let replayController: ReplayController
+    let metricKitObserver: MetricKitObserver
+
+    private var elmClient: ELM327Client?
+    private var activeRecorder: TripRecorder?
+    private var pollingTask: Task<Void, Never>?
+    private var baroLastFetched: Date = .distantPast
+    private var lastAlertTrigger: [String: Date] = [:]
+    private let configKey = "pulseobd.appconfig.v2"
+
+    init(
+        bleManager: LiveBLEManager,
+        telemetryEngine: TelemetryEngine,
+        telemetryPublisher: TelemetryPublisher,
+        tripRepository: TripRepository,
+        replayController: ReplayController,
+        metricKitObserver: MetricKitObserver
+    ) {
+        self.bleManager = bleManager
+        self.telemetryEngine = telemetryEngine
+        self.telemetryPublisher = telemetryPublisher
+        self.tripRepository = tripRepository
+        self.replayController = replayController
+        self.metricKitObserver = metricKitObserver
+
+        if let data = UserDefaults.standard.data(forKey: configKey),
+           let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) {
+            self.config = decoded
+        } else {
+            self.config = AppConfig()
+        }
+
+        bleManager.setAttemptLogger { [weak self] level, msg in
+            Task { @MainActor in
+                self?.tripRepository.appendConnectionAttemptLog(level: level, message: msg)
+            }
+        }
+    }
+
+    func performStartupRecovery() async {
+        await tripRepository.recoverAndReload()
+        if !tripRepository.recoveredTripIds.isEmpty {
+            recoveredAlertBanner = "Recovered \(tripRepository.recoveredTripIds.count) interrupted trip(s) from storage."
+        }
+    }
+
+    var allSensors: [OBDSensor] {
+        SensorCatalog.standardSensors + config.customPids
+    }
+
+    func sensor(for id: String) -> OBDSensor? {
+        allSensors.first { $0.id == id }
+    }
+
+    var currentPage: DashboardPage? {
+        guard !config.pages.isEmpty else { return nil }
+        let idx = min(max(0, activePageIndex), config.pages.count - 1)
+        return config.pages[idx]
+    }
+
+    var shiftBarProgress: Double {
+        let rpm = telemetryPublisher.snapshot.values["01:0C"] ?? 0
+        let shift = max(3000, config.theme.shiftRpm)
+        let start = shift * 0.55
+        return min(1, max(0, (rpm - start) / (shift - start)))
+    }
+
+    var isAtShiftPoint: Bool {
+        let rpm = telemetryPublisher.snapshot.values["01:0C"] ?? 0
+        return rpm >= config.theme.shiftRpm && config.theme.shiftFlash
+    }
+
+    // MARK: - Connection & Recording Lifecycle
+
+    func startScan() {
+        tripRepository.beginConnectionAttempt(adapterName: "BLE Scanner")
+        do {
+            try bleManager.startScan()
+            lifecycleState = .scanning
+        } catch {
+            lifecycleState = .error(error.localizedDescription)
+            tripRepository.finishConnectionAttempt(outcome: "Failed: \(error.localizedDescription)")
+        }
+    }
+
+    func stopScan() {
+        bleManager.stopScan()
+        if case .scanning = lifecycleState {
+            lifecycleState = .idle
+        }
+    }
+
+    func connectBLE(to adapter: DiscoveredAdapter) async {
+        await disconnect()
+        tripRepository.beginConnectionAttempt(adapterName: adapter.name)
+        lifecycleState = .connecting(adapter.name)
+
+        do {
+            let transport = try await bleManager.connect(to: adapter)
+            config.lastAdapterName = adapter.name
+            config.lastAdapterUUID = adapter.id.uuidString
+            try await startSession(with: transport, adapterName: adapter.name)
+            tripRepository.finishConnectionAttempt(outcome: "Connected & Recording")
+        } catch {
+            lifecycleState = .error(error.localizedDescription)
+            tripRepository.appendConnectionAttemptLog(level: "error", message: error.localizedDescription)
+            tripRepository.finishConnectionAttempt(outcome: "Failed: \(error.localizedDescription)")
+        }
+    }
+
+    func startSimulator() async {
+        await disconnect()
+        let sim = SimulatorTransport()
+        let name = await sim.adapterName
+        tripRepository.beginConnectionAttempt(adapterName: name)
+        do {
+            try await startSession(with: sim, adapterName: name)
+            tripRepository.finishConnectionAttempt(outcome: "Simulator Recording")
+        } catch {
+            lifecycleState = .error(error.localizedDescription)
+            tripRepository.finishConnectionAttempt(outcome: "Failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func startSession(with transport: any OBDTransport, adapterName: String) async throws {
+        replayController.stop()
+        await telemetryEngine.reset()
+        telemetryPublisher.startCoalescing()
+
+        let recorder = try tripRepository.createTripRecorder(
+            adapterName: adapterName,
+            transportKind: transport.kind,
+            vehicleName: config.vehicleProfile.name
+        )
+        self.activeRecorder = recorder
+
+        let client = ELM327Client(transport: transport, observer: recorder)
+        self.elmClient = client
+
+        lifecycleState = .connecting(adapterName)
+        let initInfo = try await client.initialize(adaptiveTiming: config.adaptiveTiming)
+
+        var supported: Set<String> = []
+        for baseCmd in ["0100", "0120", "0140", "0160"] {
+            if let reply = try? await client.sendCommand(baseCmd) {
+                let parsed = PIDDecoder.parseSupportedBitmask(rawReply: reply, baseCommand: baseCmd)
+                supported.formUnion(parsed)
+                if parsed.isEmpty { break }
+            }
+        }
+        supportedStandardPIDs = supported
+        await recorder.updateAdapterMetadata(
+            firmware: initInfo.firmware,
+            protocolName: initInfo.protocolName,
+            supportedPIDs: Array(supported)
+        )
+
+        lifecycleState = .recording(adapter: adapterName, kind: transport.kind)
+        startPollingLoop(client: client, recorder: recorder, kind: transport.kind)
+    }
+
+    func disconnect() async {
+        pollingTask?.cancel()
+        pollingTask = nil
+        telemetryPublisher.stopCoalescing()
+
+        if let client = elmClient {
+            await client.stop()
+            elmClient = nil
+        }
+        if let recorder = activeRecorder {
+            _ = await recorder.finalize(status: .completed)
+            activeRecorder = nil
+            await tripRepository.recoverAndReload()
+            tripRepository.enforceRetention(maxTrips: config.maxStoredTrips)
+        }
+        if !lifecycleState.isReplaying {
+            lifecycleState = .idle
+        }
+    }
+
+    func startOfflineReplay(for manifest: TripManifest) async {
+        await disconnect()
+        let details = await tripRepository.loadDiagnosticDetails(for: manifest.tripId)
+        telemetryPublisher.startCoalescing()
+        await replayController.loadTrip(manifest: manifest, exchanges: details.exchanges, sensors: allSensors)
+        lifecycleState = .replaying(tripId: manifest.tripId)
+    }
+
+    func exitReplay() async {
+        replayController.stop()
+        telemetryPublisher.stopCoalescing()
+        await telemetryEngine.reset()
+        await telemetryPublisher.refreshImmediately()
+        lifecycleState = .idle
+    }
+
+    // MARK: - Polling Pipeline (Independent of Visible Screen)
+
+    private func startPollingLoop(client: ELM327Client, recorder: TripRecorder, kind: TransportKind) {
+        pollingTask?.cancel()
+        pollingTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                await self.pollCycle(client: client, recorder: recorder)
+                let pauseNs: UInt64 = kind == .simulator ? 65_000_000 : 18_000_000
+                try? await Task.sleep(nanoseconds: pauseNs)
+            }
+        }
+    }
+
+    private func pollCycle(client: ELM327Client, recorder: TripRecorder) async {
+        var neededIds = Set(currentPage?.widgets.map(\.sensorId) ?? [])
+        for alert in config.alerts where alert.enabled {
+            neededIds.insert(alert.sensorId)
+        }
+        // Always record core vehicle signals regardless of active tab
+        neededIds.formUnion(["01:0C", "01:0D", "01:05", "01:11", "01:0B"])
+
+        if Date().timeIntervalSince(baroLastFetched) > 30 || telemetryPublisher.snapshot.values["01:33"] == nil {
+            neededIds.insert("01:33")
+        }
+
+        let sensorsToPoll = neededIds.compactMap { sensor(for: $0) }
+        let stdSensors = sensorsToPoll.filter { $0.isStandardMode01 }
+        let customSensors = sensorsToPoll.filter { !$0.isStandardMode01 && !$0.command.isEmpty }
+        var batchReadings: [DecodedReading] = []
+
+        if !stdSensors.isEmpty {
+            try? await client.setHeader("7DF")
+            if config.singlePidAdapters {
+                for s in stdSensors {
+                    if let r = await pollSingle(s, client: client, recorder: recorder) {
+                        batchReadings.append(r)
+                    }
+                }
+            } else {
+                let pids = stdSensors.compactMap(\.mode01PidByte)
+                for chunkStart in stride(from: 0, to: pids.count, by: 6) {
+                    let chunk = Array(pids[chunkStart..<min(chunkStart + 6, pids.count)])
+                    let cmd = "01" + chunk.map { String(format: "%02X", $0) }.joined()
+                    if chunk.count == 1, let s = stdSensors.first(where: { $0.mode01PidByte == chunk[0] }) {
+                        if let r = await pollSingle(s, client: client, recorder: recorder) {
+                            batchReadings.append(r)
+                        }
+                    } else if let reply = try? await client.sendCommand(cmd, timeoutSeconds: 1.5) {
+                        let chunkSensors = stdSensors.filter { s in
+                            guard let b = s.mode01PidByte else { return false }
+                            return chunk.contains(b)
+                        }
+                        let decoded = PIDDecoder.decodeBatchedMode01(rawReply: reply, sensors: chunkSensors)
+                        if decoded.readings.isEmpty {
+                            config.singlePidAdapters = true
+                            await recorder.recordDiagnosticEvent(
+                                DiagnosticEventRecord(
+                                    category: .parser,
+                                    severity: .warning,
+                                    command: cmd,
+                                    rawReply: reply,
+                                    message: "Combined Mode 01 reply failed; switched to single-PID requests"
+                                )
+                            )
+                            for s in chunkSensors {
+                                if let r = await pollSingle(s, client: client, recorder: recorder) {
+                                    batchReadings.append(r)
+                                }
+                            }
+                        } else {
+                            batchReadings.append(contentsOf: decoded.readings)
+                            for err in decoded.errors {
+                                await recorder.didEncounterError(err, command: cmd)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        struct QueryKey: Hashable { let header: String; let command: String }
+        let grouped = Dictionary(grouping: customSensors) {
+            QueryKey(header: $0.header.uppercased(), command: $0.command.uppercased())
+        }
+        for (key, groupSensors) in grouped {
+            try? await client.setHeader(key.header.isEmpty ? "7DF" : key.header)
+            if let reply = try? await client.sendCommand(key.command, timeoutSeconds: 1.8) {
+                let decoded = PIDDecoder.decodeSharedMode22(rawReply: reply, command: key.command, sensors: groupSensors)
+                batchReadings.append(contentsOf: decoded.readings)
+                for err in decoded.errors {
+                    await recorder.didEncounterError(err, command: key.command)
+                }
+            }
+        }
+
+        if batchReadings.contains(where: { $0.sensorId == "01:33" }) {
+            baroLastFetched = Date()
+        }
+
+        await telemetryEngine.ingest(batchReadings)
+        let snap = await telemetryEngine.currentSnapshot()
+        await recorder.recordDecodedReadings(batchReadings, currentHz: snap.samplingHz)
+        evaluateAlerts(snapshot: snap)
+    }
+
+    private func pollSingle(_ sensor: OBDSensor, client: ELM327Client, recorder: TripRecorder) async -> DecodedReading? {
+        guard !sensor.command.isEmpty else { return nil }
+        do {
+            let reply = try await client.sendCommand(sensor.command, timeoutSeconds: 1.5)
+            return try PIDDecoder.decodeSingleReply(rawReply: reply, sensor: sensor)
+        } catch let err as OBDError {
+            await recorder.didEncounterError(err, command: sensor.command)
+            await telemetryEngine.incrementDroppedSample()
+            return nil
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Live Custom PID Test & DTCs
+
+    func testCustomPid(_ pid: OBDSensor) async -> String {
+        guard let client = elmClient else {
+            let demoBytes: [UInt8] = Array(repeating: 0x64, count: 60)
+            do {
+                let val = try FormulaEvaluator.evaluate(pid.formula, bytes: demoBytes)
+                return "Offline formula check (0x64 bytes): \(String(format: "%.\(pid.decimals)f", val)) \(pid.unit)"
+            } catch {
+                return "Formula error: \(error.localizedDescription)"
+            }
+        }
+        do {
+            try await client.setHeader(pid.header.isEmpty ? "7DF" : pid.header)
+            let reply = try await client.sendCommand(pid.command, timeoutSeconds: 2.2)
+            let reading = try PIDDecoder.decodeSingleReply(rawReply: reply, sensor: pid)
+            let hexPreview = reading.rawBytes.prefix(12).map { String(format: "%02X", $0) }.joined(separator: " ")
+            return "Reply [\(hexPreview)\(reading.rawBytes.count > 12 ? "…" : "")] → \(String(format: "%.\(pid.decimals)f", reading.value)) \(pid.unit)"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func scanDTCs() async {
+        guard let client = elmClient else { return }
+        isScanningDTCs = true
+        defer { isScanningDTCs = false }
+        try? await client.setHeader("7DF")
+        var found: [DiagnosticTroubleCode] = []
+        if let confirmed = try? await client.sendCommand("03", timeoutSeconds: 2.5) {
+            found.append(contentsOf: CANFrameParser.parseDTCs(rawReply: confirmed, isPending: false))
+        }
+        if let pending = try? await client.sendCommand("07", timeoutSeconds: 2.5) {
+            found.append(contentsOf: CANFrameParser.parseDTCs(rawReply: pending, isPending: true))
+        }
+        dtcs = found
+    }
+
+    func clearDTCs() async {
+        guard let client = elmClient else { return }
+        try? await client.setHeader("7DF")
+        _ = try? await client.sendCommand("04", timeoutSeconds: 2.5)
+        await scanDTCs()
+    }
+
+    // MARK: - Alerts & Config Management
+
+    private func evaluateAlerts(snapshot: TelemetrySnapshot) {
+        var nextActive: [String: String] = [:]
+        for rule in config.alerts where rule.enabled {
+            guard let val = snapshot.values[rule.sensorId], let s = sensor(for: rule.sensorId) else { continue }
+            var breached: String?
+            if let hi = rule.limitHigh, val >= hi {
+                breached = "\(s.shortLabel) high: \(s.formatValue(val, unitSystem: config.unitSystem)) \(s.displayUnit(config.unitSystem))"
+            } else if let lo = rule.limitLow, val <= lo {
+                breached = "\(s.shortLabel) low: \(s.formatValue(val, unitSystem: config.unitSystem)) \(s.displayUnit(config.unitSystem))"
+            }
+            if let msg = breached {
+                nextActive[rule.id] = msg
+                let last = lastAlertTrigger[rule.id] ?? .distantPast
+                if Date().timeIntervalSince(last) > 8 {
+                    lastAlertTrigger[rule.id] = Date()
+                    if rule.vibrate {
+                        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+                    }
+                    if rule.sound {
+                        AudioServicesPlaySystemSound(1057)
+                    }
+                }
+            }
+        }
+        activeAlertMessages = nextActive
+    }
+
+    func resetPeaks() {
+        Task {
+            await telemetryEngine.resetPeaks()
+            await telemetryPublisher.refreshImmediately()
+        }
+    }
+
+    func restoreDefaultPages() {
+        config.pages = AppConfig.defaultPages
+        activePageIndex = 0
+    }
+
+    func restoreElantraNPackDefaults() {
+        let userOnly = config.customPids.filter { !$0.isElantraNPack }
+        config.customPids = SensorCatalog.elantraNPack + userOnly
+    }
+
+    func restoreAllDefaults() {
+        config = AppConfig()
+        activePageIndex = 0
+    }
+
+    func exportBackupJSON() -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(config),
+              let str = String(data: data, encoding: .utf8) else { return "{}" }
+        return str
+    }
+
+    func importBackupJSON(_ json: String) -> Bool {
+        guard let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(AppConfig.self, from: data) else { return false }
+        config = decoded
+        activePageIndex = 0
+        return true
+    }
+
+    private func saveConfig() {
+        if let data = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(data, forKey: configKey)
+        }
+    }
+}
