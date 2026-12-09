@@ -47,10 +47,10 @@ struct OBDSensor: Identifiable, Codable, Hashable {
     var category: SensorCategory
     var minValue: Double
     var maxValue: Double
-    var cautionHigh: Double?
-    var criticalHigh: Double?
-    var cautionLow: Double?
-    var criticalLow: Double?
+    var cautionHigh: Double? = nil
+    var criticalHigh: Double? = nil
+    var cautionLow: Double? = nil
+    var criticalLow: Double? = nil
     var decimals: Int
     var isCustom: Bool
     var isElantraNPack: Bool
@@ -223,7 +223,7 @@ enum SensorCatalog {
             id: "01:06", name: "Short term fuel trim B1", shortLabel: "STFT",
             command: "0106", header: "7DF", formula: "A*100/128-100",
             unit: "%", unitKind: .percent, category: .fuel,
-            minValue: -25, maxValue: 25, cautionLow: -15, cautionHigh: 15,
+            minValue: -25, maxValue: 25, cautionHigh: 15, cautionLow: -15,
             decimals: 1, isCustom: false, isElantraNPack: false,
             notes: "Short-term closed-loop fuel correction."
         ),
@@ -231,7 +231,7 @@ enum SensorCatalog {
             id: "01:07", name: "Long term fuel trim B1", shortLabel: "LTFT",
             command: "0107", header: "7DF", formula: "A*100/128-100",
             unit: "%", unitKind: .percent, category: .fuel,
-            minValue: -25, maxValue: 25, cautionLow: -10, cautionHigh: 10,
+            minValue: -25, maxValue: 25, cautionHigh: 10, cautionLow: -10,
             decimals: 1, isCustom: false, isElantraNPack: false,
             notes: "Long-term learned fuel trim."
         ),
@@ -276,7 +276,7 @@ enum SensorCatalog {
             id: "01:42", name: "Control module voltage", shortLabel: "ECU V",
             command: "0142", header: "7DF", formula: "(A*256+B)/1000",
             unit: "V", unitKind: .voltage, category: .chassis,
-            minValue: 10.5, maxValue: 16.0, cautionLow: 12.2, criticalLow: 11.6, cautionHigh: 15.2,
+            minValue: 10.5, maxValue: 16.0, cautionHigh: 15.2, cautionLow: 12.2, criticalLow: 11.6,
             decimals: 2, isCustom: false, isElantraNPack: false,
             notes: "12.2–15.5 V with engine running. Smart charging raises voltage during coasting."
         ),
