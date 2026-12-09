@@ -1,0 +1,57 @@
+name: PulseOBD
+options:
+  bundleIdPrefix: com.pulseobd
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.4"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    PRODUCT_BUNDLE_IDENTIFIER: com.pulseobd.ios
+    MARKETING_VERSION: "1.0.25"
+    CURRENT_PROJECT_VERSION: "25"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+targets:
+  PulseOBD:
+    type: application
+    platform: iOS
+    sources:
+      - path: PulseOBD
+        excludes:
+          - "**/*.md"
+    resources:
+      - path: PulseOBD/Resources/elantra_n.glb
+      - path: PulseOBD/Resources/Urbanist-Roman.ttf
+      - path: PulseOBD/Resources/Urbanist-Italic.ttf
+      - path: PulseOBD/Resources/OFL-Urbanist.txt
+      - path: PulseOBD/Resources/Assets.xcassets
+    info:
+      path: PulseOBD/Info.plist
+      properties:
+        CFBundleDisplayName: PulseOBD
+        CFBundleShortVersionString: "1.0-test25"
+        CFBundleVersion: "25"
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+        UIAppFonts:
+          - Urbanist-Roman.ttf
+          - Urbanist-Italic.ttf
+        NSBluetoothAlwaysUsageDescription: "PulseOBD connects to your BLE OBD-II scanner (such as vLinker or IOS-Vlink) to read live vehicle telemetry and fault codes."
+        NSBluetoothPeripheralUsageDescription: "PulseOBD uses Bluetooth Low Energy to communicate with your OBD-II adapter."
+        UIBackgroundModes:
+          - bluetooth-central
