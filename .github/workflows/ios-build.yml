@@ -21,6 +21,7 @@ jobs:
 
       - name: Run Unit, Storage Recovery & Replay Tests
         run: |
+          set -o pipefail
           SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next((dev['udid'] for r,devs in sorted(d.items(), reverse=True) for dev in devs if dev.get('isAvailable') and 'iPhone' in dev.get('name','')), ''))")
           echo "Using simulator UDID: $SIM_ID"
           xcodebuild \
@@ -29,10 +30,16 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath build-tests \
             CODE_SIGNING_ALLOWED=NO \
-            test
+            test 2>&1 | tee test.log || {
+              grep -E "error:|fatal error:|failed|Failing tests:" test.log | tail -n 10 | while IFS= read -r line; do
+                echo "::error::TEST: ${line}"
+              done
+              exit 1
+            }
 
       - name: Build iOS app (unsigned)
         run: |
+          set -o pipefail
           xcodebuild \
             -project PulseOBD.xcodeproj \
             -scheme PulseOBD \
@@ -42,7 +49,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            clean build
+            clean build 2>&1 | tee build.log || {
+              grep -E "error:|fatal error:" build.log | tail -n 10 | while IFS= read -r line; do
+                echo "::error::BUILD: ${line}"
+              done
+              exit 1
+            }
 
       - name: Package unsigned .ipa
         run: |
