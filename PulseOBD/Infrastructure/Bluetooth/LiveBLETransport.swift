@@ -212,16 +212,17 @@ final class LiveBLETransport: NSObject, OBDTransport, @unchecked Sendable {
         CBUUID(string: "6E400003-B5A3-F393-E0A9-E50E24DCA9E5")
     ]
 
-    lazy var byteEvents: AsyncStream<TransportByteFrame> = {
-        AsyncStream { cont in
-            self.continuation = cont
-        }
-    }()
+    let byteEvents: AsyncStream<TransportByteFrame>
 
     init(peripheral: CBPeripheral, name: String, cancelAction: @escaping () -> Void) {
         self.peripheral = peripheral
         self.name = name
         self.cancelAction = cancelAction
+        var captured: AsyncStream<TransportByteFrame>.Continuation?
+        self.byteEvents = AsyncStream { cont in
+            captured = cont
+        }
+        self.continuation = captured
         super.init()
     }
 

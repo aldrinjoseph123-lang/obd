@@ -2,12 +2,20 @@ import SwiftUI
 
 @main
 struct PulseOBDApp: App {
-    private let container = DependencyContainer()
+    @StateObject private var session: SessionManager
+    private let container: DependencyContainer
+
+    @MainActor
+    init() {
+        let c = DependencyContainer()
+        self.container = c
+        _session = StateObject(wrappedValue: c.sessionManager)
+    }
 
     var body: some Scene {
         WindowGroup {
             AppCoordinatorView(
-                session: container.sessionManager,
+                session: session,
                 publisher: container.telemetryPublisher,
                 tripRepository: container.tripRepository,
                 replayController: container.replayController,
