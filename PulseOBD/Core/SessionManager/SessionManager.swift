@@ -14,6 +14,8 @@ final class SessionManager: ObservableObject {
     @Published var isShowingConnectionSheet: Bool = false
 
     @Published private(set) var lifecycleState: SessionLifecycleState = .idle
+    @Published private(set) var handshakePhase: HandshakePhase = .unconfigured
+    @Published private(set) var capabilityMatrix: CapabilityMatrix?
     @Published private(set) var supportedStandardPIDs: Set<String> = []
     @Published private(set) var activeAlertMessages: [String: String] = [:]
     @Published private(set) var dtcs: [DiagnosticTroubleCode] = []
@@ -164,21 +166,26 @@ final class SessionManager: ObservableObject {
         self.elmClient = client
 
         lifecycleState = .connecting(adapterName)
-        let initInfo = try await client.initialize(adaptiveTiming: config.adaptiveTiming)
-
-        var supported: Set<String> = []
-        for baseCmd in ["0100", "0120", "0140", "0160"] {
-            if let reply = try? await client.sendCommand(baseCmd) {
-                let parsed = PIDDecoder.parseSupportedBitmask(rawReply: reply, baseCommand: baseCmd)
-                supported.formUnion(parsed)
-                if parsed.isEmpty { break }
+        handshakePhase = .probingDongle
+        let matrix = try await ValidationHandshake.run(
+            client: client,
+            adapterName: adapterName,
+            transportKind: transport.kind,
+            candidateExtendedSensors: config.customPids
+        ) { [weak self] phase in
+            await MainActor.run {
+                self?.handshakePhase = phase
             }
         }
-        supportedStandardPIDs = supported
+        self.capabilityMatrix = matrix
+        self.supportedStandardPIDs = matrix.activeStandardPIDs
+        if matrix.recommendedBatchSize == 1 {
+            config.singlePidAdapters = true
+        }
         await recorder.updateAdapterMetadata(
-            firmware: initInfo.firmware,
-            protocolName: initInfo.protocolName,
-            supportedPIDs: Array(supported)
+            firmware: matrix.adapter.firmwareIdentifier,
+            protocolName: matrix.vehicle.protocolDescription,
+            supportedPIDs: Array(matrix.activeStandardPIDs)
         )
 
         lifecycleState = .recording(adapter: adapterName, kind: transport.kind)
@@ -202,6 +209,7 @@ final class SessionManager: ObservableObject {
         }
         if !lifecycleState.isReplaying {
             lifecycleState = .idle
+            handshakePhase = .unconfigured
         }
     }
 
@@ -249,7 +257,10 @@ final class SessionManager: ObservableObject {
 
         let sensorsToPoll = neededIds.compactMap { sensor(for: $0) }
         let stdSensors = sensorsToPoll.filter { $0.isStandardMode01 }
-        let customSensors = sensorsToPoll.filter { !$0.isStandardMode01 && !$0.command.isEmpty }
+        let allowExtended = capabilityMatrix?.extendedTelemetryEnabled ?? true
+        let customSensors = allowExtended
+            ? sensorsToPoll.filter { !$0.isStandardMode01 && !$0.command.isEmpty }
+            : []
         var batchReadings: [DecodedReading] = []
 
         if !stdSensors.isEmpty {

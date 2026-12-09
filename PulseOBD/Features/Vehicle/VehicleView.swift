@@ -33,7 +33,22 @@ struct VehicleView: View {
                 Section("Vehicle profile") {
                     LabeledContent("Model", value: session.config.vehicleProfile.name)
                     LabeledContent("Transmission", value: session.config.vehicleProfile.transmission)
-                    LabeledContent("Protocol", value: session.config.vehicleProfile.canProtocolHint)
+                    LabeledContent("Protocol", value: session.capabilityMatrix?.vehicle.protocolDescription ?? session.config.vehicleProfile.canProtocolHint)
+                    if let vin = session.capabilityMatrix?.vehicle.vin {
+                        LabeledContent("VIN", value: vin)
+                    }
+                    if let cal = session.capabilityMatrix?.vehicle.calibrationId {
+                        LabeledContent("Calibration ID", value: cal)
+                    }
+                    if let matrix = session.capabilityMatrix {
+                        LabeledContent("Capability tier", value: matrix.capabilityTierLabel)
+                        LabeledContent("Measured latency", value: String(format: "%.0f ms", matrix.adapter.measuredLatencyMs))
+                        if matrix.adapter.requiresManualUnplug {
+                            Text("This adapter did not confirm low-power sleep. Unplug when parked for long periods.")
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.warning)
+                        }
+                    }
                     NavigationLink {
                         Car3DView(publisher: publisher, palette: palette)
                             .environmentObject(session)

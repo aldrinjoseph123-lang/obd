@@ -14,9 +14,12 @@ protocol ELM327ProtocolObserver: AnyObject, Sendable {
 }
 
 /// Serialized ELM327 protocol client decoupled from UI and transport specifics (works identically over BLE, Simulator, or Replay).
+/// Uses a lock-free SPSC ring buffer for raw incoming/outgoing frame capture on the hot path.
 actor ELM327Client {
     private let transport: any OBDTransport
     private weak var observer: (any ELM327ProtocolObserver)?
+    let rawRingBuffer = SPSCRingBuffer<RawOBDFrame>(capacityPowerOfTwo: 4096, defaultValue: RawOBDFrame())
+    let criticalEventRing = SPSCRingBuffer<RawOBDFrame>(capacityPowerOfTwo: 256, defaultValue: RawOBDFrame())
 
     private var readerTask: Task<Void, Never>?
     private var receiveBuffer = ""
@@ -118,7 +121,9 @@ actor ELM327Client {
         }
 
         let start = Date()
-        await observer?.didReceiveRawFrame(TransportByteFrame(timestamp: start, direction: .outgoingWrite, payload: payload, note: trimmed))
+        let outFrame = TransportByteFrame(timestamp: start, direction: .outgoingWrite, payload: payload, note: trimmed)
+        rawRingBuffer.push(RawOBDFrame(direction: .outgoingWrite, data: payload), overwriteOldest: true)
+        await observer?.didReceiveRawFrame(outFrame)
 
         do {
             let response: String = try await withCheckedThrowingContinuation { cont in
@@ -149,6 +154,12 @@ actor ELM327Client {
     }
 
     private func handleIncomingFrame(_ frame: TransportByteFrame) async {
+        let raw = RawOBDFrame(direction: frame.direction, data: frame.payload)
+        if frame.direction == .diagnosticError {
+            criticalEventRing.push(raw, overwriteOldest: false)
+        } else {
+            rawRingBuffer.push(raw, overwriteOldest: true)
+        }
         await observer?.didReceiveRawFrame(frame)
         guard frame.direction == .incomingNotify,
               let chunk = String(data: frame.payload, encoding: .ascii) else {

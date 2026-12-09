@@ -24,6 +24,8 @@ targets:
     dependencies:
       - sdk: libsqlite3.tbd
     settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: PulseOBD/PulseOBD-Bridging-Header.h
       configs:
         Debug:
           ENABLE_TESTABILITY: YES

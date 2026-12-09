@@ -50,8 +50,11 @@ actor SimulatorTransport: OBDTransport {
 
     private func buildELM327Reply(for cmd: String) -> String {
         if cmd == "ATZ" { return "ELM327 v1.5 (PulseOBD Simulator)" }
+        if cmd == "ATI" { return "ELM327 v1.5" }
+        if cmd == "STI" { return "STN2120 v5.6.5" }
         if cmd.hasPrefix("ATE") || cmd.hasPrefix("ATL") || cmd.hasPrefix("ATS") || cmd.hasPrefix("ATH") ||
-            cmd.hasPrefix("ATAT") || cmd.hasPrefix("ATST") || cmd.hasPrefix("ATSP") || cmd.hasPrefix("ATFC") {
+            cmd.hasPrefix("ATAT") || cmd.hasPrefix("ATST") || cmd.hasPrefix("ATSP") || cmd.hasPrefix("ATFC") ||
+            cmd == "ATAL" || cmd == "ATCFC1" {
             return "OK"
         }
         if cmd == "ATDP" { return "AUTO, ISO 15765-4 (CAN 11/500)" }
@@ -59,6 +62,17 @@ actor SimulatorTransport: OBDTransport {
         if cmd.hasPrefix("ATSH") {
             currentHeader = String(cmd.dropFirst(4))
             return "OK"
+        }
+        if cmd == "0902" {
+            // Mode 09 PID 02: 49 02 01 + 17-char ASCII VIN ("KMHLN4DG7RU000001")
+            var bytes: [UInt8] = [0x49, 0x02, 0x01]
+            bytes.append(contentsOf: Array("KMHLN4DG7RU000001".utf8))
+            return formatISOTP(header: "7E8", bytes: bytes)
+        }
+        if cmd == "0904" {
+            var bytes: [UInt8] = [0x49, 0x04, 0x01]
+            bytes.append(contentsOf: Array("CN7N20T001".utf8))
+            return formatISOTP(header: "7E8", bytes: bytes)
         }
         if cmd == "03" { return "7E8 02 43 00" }
         if cmd == "07" { return "7E8 02 47 00" }
