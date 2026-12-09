@@ -16,7 +16,7 @@ struct TelemetrySnapshot: Equatable, Sendable {
 /// without blocking the UI thread.
 actor TelemetryEngine {
     private var snapshot = TelemetrySnapshot()
-    let doubleBuffer = AtomicDoubleBuffer<TelemetrySnapshot>(initial: TelemetrySnapshot())
+    nonisolated let doubleBuffer = AtomicDoubleBuffer<TelemetrySnapshot>(initial: TelemetrySnapshot())
     private var sampleCountInWindow = 0
     private var windowStart = Date()
 
