@@ -26,9 +26,28 @@ struct SettingsView: View {
         )
     }
 
+    private var signalBinding: Binding<AldrinSignal> {
+        Binding(
+            get: { session.config.theme.activeSignal },
+            set: { session.config.theme.signal = $0 }
+        )
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    AldrinHeaderBand(
+                        lightLead: "System",
+                        heavyFocus: "settings",
+                        contextDim: "\(session.config.theme.appearanceMode.displayName) theme,",
+                        contextBright: "\(session.config.theme.activeSignal.rawValue) signal",
+                        palette: palette
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+
                 Section("Connection and lifecycle") {
                     Button {
                         session.isShowingConnectionSheet = true
@@ -95,8 +114,21 @@ struct SettingsView: View {
                 }
 
                 Section("Appearance and shift light") {
-                    Picker("Mode", selection: $session.config.theme.appearanceMode) {
-                        ForEach(DCFAppearanceMode.allCases) { m in Text(m.rawValue).tag(m) }
+                    Picker("Theme", selection: $session.config.theme.appearanceMode) {
+                        ForEach(DCFAppearanceMode.allCases) { m in Text(m.displayName).tag(m) }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Picker("Signal", selection: signalBinding) {
+                        ForEach(AldrinSignal.allCases) { sig in
+                            HStack(spacing: DCFSpacing.xs) {
+                                Circle()
+                                    .fill(sig.resolved(isDark: palette.isDark).signal)
+                                    .frame(width: 10, height: 10)
+                                Text(sig.rawValue)
+                            }
+                            .tag(sig)
+                        }
                     }
                     Toggle("Shift light bar", isOn: $session.config.theme.shiftLight)
                     Toggle("Flash at shift point", isOn: $session.config.theme.shiftFlash)
@@ -147,15 +179,32 @@ struct SettingsView: View {
                 }
 
                 Section("Attributions") {
+                    HStack(spacing: DCFSpacing.md) {
+                        AJMonogramView(palette: palette, size: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Aldrin's Design System · Instrument mode")
+                                .font(DCFTypography.cardTitle)
+                                .foregroundStyle(palette.ink)
+                            Text("Urbanist type · \(session.config.theme.activeSignal.rawValue) signal")
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.ink2)
+                        }
+                    }
                     Text("3D car model: 2024 Hyundai Elantra N by Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0.")
                         .font(DCFTypography.label).foregroundStyle(palette.ink2)
                     Text("Hyundai Mode 22 PIDs adapted from OBDb (CC-BY-SA-4.0). Font: Urbanist (SIL OFL 1.1).")
                         .font(DCFTypography.label).foregroundStyle(palette.ink2)
                 }
+
+                Section {
+                    Color.clear
+                        .frame(height: DCFSpacing.dockClearance)
+                        .listRowBackground(Color.clear)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(palette.bg)
-            .navigationTitle("Settings")
+            .toolbar(.hidden, for: .navigationBar)
             .confirmationDialog("Restore default dashboard pages?", isPresented: $showRestorePagesConfirm, titleVisibility: .visible) {
                 Button("Restore pages") { session.restoreDefaultPages() }
             }

@@ -30,6 +30,51 @@ struct VehicleView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack(alignment: .top) {
+                        AldrinHeaderBand(
+                            lightLead: "Car",
+                            heavyFocus: "health",
+                            contextDim: session.dtcs.isEmpty ? "Zero trouble codes," : "\(session.dtcs.count) trouble code(s),",
+                            contextBright: session.baselineSummary.isCalibrated ? "baseline locked" : "baselining active",
+                            palette: palette
+                        )
+                        Spacer()
+                        DCFIconButton(systemName: "plus", accessibilityLabelText: "New custom sensor", palette: palette) {
+                            showAddCustomPID = true
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
+
+                    vehicleHeroStageCard
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                        .listRowBackground(Color.clear)
+
+                    HStack(spacing: DCFSpacing.xs) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(palette.ink2)
+                        TextField("Search sensors or formulas", text: $searchText)
+                            .font(DCFTypography.appBody)
+                            .foregroundStyle(palette.ink)
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(palette.ink3)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, DCFSpacing.md)
+                    .frame(minHeight: DCFSpacing.touchTargetMin)
+                    .background(palette.surface2, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
+                    .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+
                 Section("Vehicle profile") {
                     LabeledContent("Model", value: session.config.vehicleProfile.name)
                     LabeledContent("Transmission", value: session.config.vehicleProfile.transmission)
@@ -226,17 +271,15 @@ struct VehicleView: View {
                         }
                     }
                 }
+                Section {
+                    Color.clear
+                        .frame(height: DCFSpacing.dockClearance)
+                        .listRowBackground(Color.clear)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(palette.bg)
-            .searchable(text: $searchText, prompt: "Search sensors or formulas")
-            .navigationTitle("Vehicle")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAddCustomPID = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("New custom sensor")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAddCustomPID) {
                 CustomPIDEditorSheet(existing: nil) { newPid in
                     session.config.customPids.append(newPid)
@@ -262,6 +305,91 @@ struct VehicleView: View {
                     Task { await session.clearDTCs() }
                 }
             }
+        }
+    }
+
+    private var vehicleHeroStageCard: some View {
+        NavigationLink {
+            Car3DView(publisher: publisher, palette: palette)
+                .environmentObject(session)
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                VStack(alignment: .leading, spacing: DCFSpacing.md) {
+                    HStack(spacing: DCFSpacing.xs) {
+                        Circle()
+                            .fill(session.dtcs.isEmpty ? palette.signal : palette.danger)
+                            .frame(width: 8, height: 8)
+                        Text(session.config.vehicleProfile.name)
+                            .font(DCFTypography.cardTitle)
+                            .foregroundStyle(Color(dcfString: "#f4f4f2"))
+                        Spacer()
+                    }
+
+                    // Lit subject on dark #050506 stage with subtle signal halo
+                    ZStack {
+                        RadialGradient(
+                            colors: [
+                                (session.dtcs.isEmpty ? palette.signal : palette.danger).opacity(0.26),
+                                .clear
+                            ],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: 110
+                        )
+                        Image(systemName: "car.side")
+                            .font(.system(size: 74, weight: .ultraLight))
+                            .foregroundStyle(Color(dcfString: "#f4f4f2").opacity(0.90))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 112)
+
+                    HStack(spacing: DCFSpacing.lg) {
+                        stageMetric(
+                            title: "Coolant",
+                            value: publisher.snapshot.values["01:05"].map { String(format: "%.0f °C", $0) } ?? "—"
+                        )
+                        stageMetric(
+                            title: "Oil",
+                            value: (publisher.snapshot.values["C:n_oil"] ?? publisher.snapshot.values["01:5C"]).map { String(format: "%.0f °C", $0) } ?? "—"
+                        )
+                        stageMetric(
+                            title: "Battery",
+                            value: publisher.snapshot.values["01:42"].map { String(format: "%.1f V", $0) } ?? "—"
+                        )
+                    }
+                }
+                .padding(DCFSpacing.cardPad)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RadialGradient(
+                        colors: [Color(dcfString: "#1a1b1f"), Color(dcfString: "#050506"), .black],
+                        center: .bottom,
+                        startRadius: 12,
+                        endRadius: 260
+                    ),
+                    in: RoundedRectangle(cornerRadius: DCFRadius.lg, style: .continuous)
+                )
+
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(Color(dcfString: "#0b0b0c"))
+                    .frame(width: 36, height: 36)
+                    .background(Color(dcfString: "#f4f4f2"), in: Circle())
+                    .padding(DCFSpacing.md)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func stageMetric(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(DCFTypography.label)
+                .foregroundStyle(Color(dcfString: "#a4a4aa"))
+            Text(value)
+                .font(DCFTypography.rowNumeral)
+                .monospacedDigit()
+                .foregroundStyle(Color(dcfString: "#f4f4f2"))
         }
     }
 

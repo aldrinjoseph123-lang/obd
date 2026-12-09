@@ -14,36 +14,82 @@ struct AppCoordinatorView: View {
     @State private var flashPhase = false
 
     private var palette: DCFPalette {
-        DCFPalette.palette(for: session.config.theme.appearanceMode)
+        DCFPalette.palette(
+            for: session.config.theme.appearanceMode,
+            signalChoice: session.config.theme.activeSignal
+        )
+    }
+
+    private var hasActiveFault: Bool {
+        !session.activeAnomalies.isEmpty
+            || session.baselineAlerts.contains(where: { $0.tier == .urgent || $0.tier == .attention })
+    }
+
+    private var dockItems: [AldrinMobileDock.Item] {
+        let faultOnVehicle = !session.dtcs.isEmpty
+        let faultOnDash = hasActiveFault && !faultOnVehicle
+        let tripNotice = !faultOnDash && !faultOnVehicle && session.recoveredAlertBanner != nil
+
+        return [
+            AldrinMobileDock.Item(
+                id: 0,
+                systemName: "gauge.with.dots.needle.67percent",
+                accessibilityTitle: faultOnDash ? "Dashboard, active alert" : "Dashboard",
+                statusTone: faultOnDash ? .danger : nil
+            ),
+            AldrinMobileDock.Item(
+                id: 1,
+                systemName: "waveform.path.ecg",
+                accessibilityTitle: tripNotice ? "Trips, recovered session" : "Trips",
+                statusTone: tripNotice ? .signal : nil
+            ),
+            AldrinMobileDock.Item(
+                id: 2,
+                systemName: "car.side",
+                accessibilityTitle: faultOnVehicle ? "Car health, trouble codes present" : "Car health",
+                statusTone: faultOnVehicle ? .danger : nil
+            ),
+            AldrinMobileDock.Item(
+                id: 3,
+                systemName: "slider.horizontal.3",
+                accessibilityTitle: "Settings",
+                statusTone: nil
+            )
+        ]
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if session.config.theme.shiftLight {
-                shiftLightBar
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if session.config.theme.shiftLight && selectedTab == 0 {
+                    shiftLightBar
+                }
+
+                Group {
+                    switch selectedTab {
+                    case 0:
+                        DashboardView(publisher: publisher, replayController: replayController, palette: palette)
+                    case 1:
+                        TripsView(tripRepository: tripRepository, replayController: replayController, palette: palette)
+                    case 2:
+                        VehicleView(publisher: publisher, palette: palette)
+                    default:
+                        SettingsView(tripRepository: tripRepository, metricKitObserver: metricKitObserver, palette: palette)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            TabView(selection: $selectedTab) {
-                DashboardView(publisher: publisher, replayController: replayController, palette: palette)
-                    .tabItem { Label("Dashboard", systemImage: "gauge.with.dots.needle.67percent") }
-                    .tag(0)
-
-                TripsView(tripRepository: tripRepository, replayController: replayController, palette: palette)
-                    .tabItem { Label("Trips", systemImage: "waveform.path.ecg") }
-                    .tag(1)
-
-                VehicleView(publisher: publisher, palette: palette)
-                    .tabItem { Label("Vehicle", systemImage: "car.side") }
-                    .tag(2)
-
-                SettingsView(tripRepository: tripRepository, metricKitObserver: metricKitObserver, palette: palette)
-                    .tabItem { Label("Settings", systemImage: "gearshape") }
-                    .tag(3)
-            }
-            .tint(palette.accent)
+            AldrinMobileDock(
+                items: dockItems,
+                selectedIndex: $selectedTab,
+                palette: palette
+            )
+            .padding(.bottom, DCFSpacing.md)
         }
         .background(palette.bg.ignoresSafeArea())
         .preferredColorScheme(session.config.theme.appearanceMode.colorScheme)
+        .tint(palette.signalMark)
         .environmentObject(session)
         .sheet(isPresented: $session.isShowingConnectionSheet) {
             ConnectionSheetView(bleManager: bleManager, tripRepository: tripRepository, palette: palette)
@@ -86,13 +132,13 @@ struct AppCoordinatorView: View {
             ForEach(0..<ledCount, id: \.self) { i in
                 let isLit = session.isAtShiftPoint ? flashPhase : (i < activeCount)
                 let color: Color = {
-                    if i < 8 { return palette.success }
+                    if i < 8 { return palette.signalMark }
                     if i < 13 { return palette.warning }
                     return palette.danger
                 }()
                 Capsule()
                     .fill(isLit ? color : palette.line)
-                    .frame(height: 4)
+                    .frame(height: 3)
             }
         }
         .padding(.horizontal, DCFSpacing.outerMargin)

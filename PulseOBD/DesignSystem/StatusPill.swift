@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// K-08 Chip / Connection pill following C-10 (status never carried by color alone: always paired with icon & label)
-/// and L-12 (44x44 minimum touch target).
+/// Borderless `surface` / `glassFill` capsule status pill: status icon + color dot beside plain text.
 struct ConnectionStatusPill: View {
     let state: SessionLifecycleState
     let samplingHz: Double
@@ -11,7 +10,7 @@ struct ConnectionStatusPill: View {
     private var statusMeta: (icon: String, color: Color) {
         switch state {
         case .connected: return ("checkmark.circle", palette.success)
-        case .recording(_, let kind): return (kind == .simulator ? "waveform.circle" : "record.circle", palette.danger)
+        case .recording(_, let kind): return (kind == .simulator ? "waveform.circle" : "record.circle", palette.signalMark)
         case .scanning, .connecting: return ("dot.radiowaves.left.and.right", palette.warning)
         case .interrupted: return ("exclamationmark.triangle", palette.warning)
         case .replaying: return ("play.circle", palette.info)
@@ -23,27 +22,26 @@ struct ConnectionStatusPill: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: DCFSpacing.xs) {
-                Image(systemName: statusMeta.icon)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(statusMeta.color)
+                Circle()
+                    .fill(statusMeta.color)
+                    .frame(width: 7, height: 7)
                 Text(state.shortLabel)
-                    .font(DCFTypography.body)
+                    .font(DCFTypography.appBody)
                     .foregroundStyle(palette.ink)
                     .lineLimit(1)
                 if state.isLiveOrSimulated && samplingHz > 0 {
                     Text(String(format: "%.0f Hz", samplingHz))
                         .font(DCFTypography.label)
                         .monospacedDigit()
-                        .foregroundStyle(palette.ink3)
+                        .foregroundStyle(palette.ink2)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(.system(size: 11, weight: .regular))
                     .foregroundStyle(palette.ink2)
             }
-            .padding(.horizontal, DCFSpacing.sm)
+            .padding(.horizontal, DCFSpacing.md)
             .frame(minHeight: DCFSpacing.touchTargetMin)
             .background(palette.surface, in: Capsule())
-            .overlay(Capsule().stroke(palette.line, lineWidth: DCFRadius.borderWidth))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Adapter connection")
@@ -55,17 +53,19 @@ struct DiagnosticBadge: View {
     let title: String
     let icon: String
     let color: Color
+    var foregroundColor: Color? = nil
 
     var body: some View {
         HStack(spacing: DCFSpacing.xxs) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .regular))
+                .foregroundStyle(color)
             Text(title)
-                .font(DCFTypography.labelMedium)
+                .font(DCFTypography.label)
+                .foregroundStyle(foregroundColor ?? color)
         }
         .padding(.horizontal, DCFSpacing.xs)
         .frame(minHeight: 28)
-        .background(color.opacity(0.12), in: Capsule())
-        .foregroundStyle(color)
+        .background(color.opacity(0.14), in: Capsule())
     }
 }

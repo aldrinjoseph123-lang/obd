@@ -15,7 +15,9 @@ struct DashboardView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: DCFSpacing.md) {
-                    headerStatusRow
+                    headerBandSection
+
+                    headerControlsRow
 
                     if let banner = session.recoveredAlertBanner {
                         DCFWarningCard(
@@ -82,40 +84,22 @@ struct DashboardView: View {
                                 showAddWidgetSheet = true
                             }
                         } else {
-                            adaptiveGrid(for: page)
+                            adaptiveBentoLayout(for: page)
                         }
                     }
 
                     if !session.lifecycleState.isLiveOrSimulated && !session.lifecycleState.isReplaying {
                         quickStartCard
                     }
+
+                    Color.clear
+                        .frame(height: DCFSpacing.dockClearance)
                 }
                 .padding(.horizontal, DCFSpacing.outerMargin)
-                .padding(.bottom, DCFSpacing.lg)
+                .padding(.top, DCFSpacing.sm)
             }
-            .background(palette.bg)
-            .navigationTitle("Dashboard")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        show3DCarSheet = true
-                    } label: {
-                        Image(systemName: "car.side")
-                    }
-                    .accessibilityLabel("Open 3D Elantra N view")
-
-                    Button {
-                        session.resetPeaks()
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                    }
-                    .accessibilityLabel("Reset peak values")
-
-                    Button(session.isCustomisingDashboard ? "Done" : "Edit") {
-                        session.isCustomisingDashboard.toggle()
-                    }
-                }
-            }
+            .background(palette.bg.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $show3DCarSheet) {
                 Car3DView(publisher: publisher, palette: palette)
                     .environmentObject(session)
@@ -143,7 +127,42 @@ struct DashboardView: View {
         }
     }
 
-    private var headerStatusRow: some View {
+    private var headerBandSection: some View {
+        let isLive = session.lifecycleState.isLiveOrSimulated
+        let contextDim = isLive ? "\(session.baselineSummary.currentRegime.rawValue)," : "Offline standby,"
+        let contextBright = isLive
+            ? String(format: "%.0f Hz live capture", max(1, publisher.snapshot.samplingHz))
+            : "connect an adapter or run simulator"
+
+        return HStack(alignment: .top) {
+            AldrinHeaderBand(
+                lightLead: isLive ? "Live" : "Pulse",
+                heavyFocus: isLive ? "telemetry" : "instrument",
+                contextDim: contextDim,
+                contextBright: contextBright,
+                palette: palette
+            )
+            Spacer()
+            HStack(spacing: DCFSpacing.xs) {
+                DCFIconButton(systemName: "car.side", accessibilityLabelText: "Open 3D Elantra N view", palette: palette) {
+                    show3DCarSheet = true
+                }
+                DCFIconButton(systemName: "arrow.counterclockwise", accessibilityLabelText: "Reset peak values", palette: palette) {
+                    session.resetPeaks()
+                }
+                DCFIconButton(
+                    systemName: session.isCustomisingDashboard ? "checkmark" : "pencil",
+                    accessibilityLabelText: session.isCustomisingDashboard ? "Finish editing" : "Edit gauges",
+                    palette: palette,
+                    usesActionFill: session.isCustomisingDashboard
+                ) {
+                    session.isCustomisingDashboard.toggle()
+                }
+            }
+        }
+    }
+
+    private var headerControlsRow: some View {
         HStack {
             ConnectionStatusPill(
                 state: session.lifecycleState,
@@ -154,16 +173,14 @@ struct DashboardView: View {
             }
             Spacer()
             if case .recording = session.lifecycleState {
-                DiagnosticBadge(title: "Recording", icon: "record.circle", color: palette.danger)
+                DiagnosticBadge(title: "Recording", icon: "record.circle", color: palette.signalMark, foregroundColor: palette.ink)
             }
         }
     }
 
     private var replayStatusCard: some View {
         HStack(spacing: DCFSpacing.sm) {
-            Image(systemName: "play.circle")
-                .font(.system(size: 18))
-                .foregroundStyle(palette.info)
+            Circle().fill(palette.info).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Offline replay active")
                     .font(DCFTypography.cardTitle)
@@ -183,12 +200,8 @@ struct DashboardView: View {
             }
             .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
         }
-        .padding(DCFSpacing.md)
-        .background(palette.info.opacity(0.10), in: RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous)
-                .stroke(palette.info.opacity(0.30), lineWidth: DCFRadius.borderWidth)
-        )
+        .padding(DCFSpacing.cardPad)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
     }
 
     private var pageSelector: some View {
@@ -200,14 +213,11 @@ struct DashboardView: View {
                         session.activePageIndex = idx
                     } label: {
                         Text(page.title)
-                            .font(DCFTypography.body)
+                            .font(DCFTypography.appBody)
                             .padding(.horizontal, DCFSpacing.md)
                             .frame(minHeight: DCFSpacing.touchTargetMin)
-                            .background(isSelected ? palette.accent : palette.surface, in: Capsule())
-                            .foregroundStyle(isSelected ? palette.onAccent : palette.ink)
-                            .overlay(
-                                Capsule().stroke(isSelected ? Color.clear : palette.line, lineWidth: DCFRadius.borderWidth)
-                            )
+                            .background(isSelected ? palette.action : palette.glassFill, in: Capsule())
+                            .foregroundStyle(isSelected ? palette.onAction : palette.ink)
                     }
                     .buttonStyle(.plain)
                 }
@@ -217,8 +227,8 @@ struct DashboardView: View {
                         showAddPageSheet = true
                     } label: {
                         Label("Add page", systemImage: "plus")
-                            .font(DCFTypography.body)
-                            .padding(.horizontal, DCFSpacing.sm)
+                            .font(DCFTypography.appBody)
+                            .padding(.horizontal, DCFSpacing.md)
                             .frame(minHeight: DCFSpacing.touchTargetMin)
                             .background(palette.surface2, in: Capsule())
                             .foregroundStyle(palette.ink)
@@ -229,8 +239,8 @@ struct DashboardView: View {
                         showAddWidgetSheet = true
                     } label: {
                         Label("Add gauge", systemImage: "plus.circle")
-                            .font(DCFTypography.body)
-                            .padding(.horizontal, DCFSpacing.sm)
+                            .font(DCFTypography.appBody)
+                            .padding(.horizontal, DCFSpacing.md)
                             .frame(minHeight: DCFSpacing.touchTargetMin)
                             .background(palette.surface2, in: Capsule())
                             .foregroundStyle(palette.ink)
@@ -241,44 +251,134 @@ struct DashboardView: View {
         }
     }
 
-    private func adaptiveGrid(for page: DashboardPage) -> some View {
-        let heroWidgets = page.widgets.filter { $0.span >= 2 || $0.style == .heroArc }
-        let gridWidgets = page.widgets.filter { $0.span == 1 && $0.style != .heroArc }
+    private func adaptiveBentoLayout(for page: DashboardPage) -> some View {
+        let heroWidget = page.widgets.first { $0.span >= 2 || $0.style == .heroArc } ?? page.widgets.first
+        let remaining = page.widgets.filter { $0.id != heroWidget?.id }
+
+        let speedSensor = session.sensor(for: "01:0D")
+        let speedVal = publisher.snapshot.values["01:0D"]
+        let speedDisplay = speedSensor.flatMap { s in speedVal.map { s.displayValue($0, unitSystem: session.config.unitSystem) } }
+        let speedRange: ClosedRange<Double> = speedSensor?.displayRange(session.config.unitSystem) ?? (0.0...260.0)
+        let speedProg = speedDisplay.map { ($0 - speedRange.lowerBound) / max(1, speedRange.upperBound - speedRange.lowerBound) } ?? 0
 
         return VStack(spacing: DCFSpacing.sm) {
-            ForEach(heroWidgets) { widget in
-                if let sensor = session.sensor(for: widget.sensorId) {
-                    GaugeCard(
-                        widget: widget,
-                        sensor: sensor,
-                        rawValue: publisher.snapshot.values[sensor.id],
-                        peakValue: publisher.snapshot.peaks[sensor.id],
-                        history: publisher.snapshot.history[sensor.id] ?? [],
-                        unitSystem: session.config.unitSystem,
-                        palette: palette,
-                        smoothGauges: session.config.theme.smoothGauges,
-                        isCustomising: session.isCustomisingDashboard
-                    ) {
-                        editingWidget = widget
-                    }
+            if let hero = heroWidget, let heroSensor = session.sensor(for: hero.sensorId) {
+                GaugeCard(
+                    widget: hero,
+                    sensor: heroSensor,
+                    rawValue: publisher.snapshot.values[heroSensor.id],
+                    peakValue: publisher.snapshot.peaks[heroSensor.id],
+                    history: publisher.snapshot.history[heroSensor.id] ?? [],
+                    unitSystem: session.config.unitSystem,
+                    palette: palette,
+                    smoothGauges: session.config.theme.smoothGauges,
+                    isCustomising: session.isCustomisingDashboard,
+                    highlightSignal: true,
+                    useMeshSurface: true,
+                    cornerRadius: DCFRadius.lg,
+                    onDrillDown: { show3DCarSheet = true }
+                ) {
+                    editingWidget = hero
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: DCFSpacing.sm)], spacing: DCFSpacing.sm) {
-                ForEach(gridWidgets) { widget in
-                    if let sensor = session.sensor(for: widget.sensorId) {
-                        GaugeCard(
-                            widget: widget,
-                            sensor: sensor,
-                            rawValue: publisher.snapshot.values[sensor.id],
-                            peakValue: publisher.snapshot.peaks[sensor.id],
-                            history: publisher.snapshot.history[sensor.id] ?? [],
-                            unitSystem: session.config.unitSystem,
-                            palette: palette,
-                            smoothGauges: session.config.theme.smoothGauges,
-                            isCustomising: session.isCustomisingDashboard
-                        ) {
-                            editingWidget = widget
+            if !remaining.isEmpty {
+                AldrinTray(palette: palette) {
+                    // Top tray plate pairing live Dial instrument with the first non-hero gauge asymmetrically
+                    if let speedSensor {
+                        HStack(spacing: DCFSpacing.xs) {
+                            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
+                                AldrinDial(
+                                    progress: speedProg,
+                                    valueWhole: speedDisplay.map { String(format: "%.0f", $0) } ?? "—",
+                                    valueFraction: "",
+                                    unit: speedSensor.displayUnit(session.config.unitSystem),
+                                    minLabel: "0",
+                                    midLabel: String(format: "%.0f", speedRange.upperBound / 2),
+                                    maxLabel: String(format: "%.0f", speedRange.upperBound),
+                                    footerLabel: session.config.theme.activeSignal.rawValue + " mode",
+                                    palette: palette
+                                )
+                                .frame(height: 162)
+                            }
+
+                            if let firstSide = remaining.first, let sideSensor = session.sensor(for: firstSide.sensorId) {
+                                GaugeCard(
+                                    widget: firstSide,
+                                    sensor: sideSensor,
+                                    rawValue: publisher.snapshot.values[sideSensor.id],
+                                    peakValue: publisher.snapshot.peaks[sideSensor.id],
+                                    history: publisher.snapshot.history[sideSensor.id] ?? [],
+                                    unitSystem: session.config.unitSystem,
+                                    palette: palette,
+                                    smoothGauges: session.config.theme.smoothGauges,
+                                    isCustomising: session.isCustomisingDashboard,
+                                    cornerRadius: DCFRadius.nestedInTray
+                                ) {
+                                    editingWidget = firstSide
+                                }
+                                .frame(maxWidth: 164)
+                            }
+                        }
+                    }
+
+                    let tail = Array(remaining.dropFirst(speedSensor != nil ? 1 : 0))
+                    ForEach(Array(stride(from: 0, to: tail.count, by: 2)), id: \.self) { rowStart in
+                        let w1 = tail[rowStart]
+                        if rowStart + 1 < tail.count {
+                            let w2 = tail[rowStart + 1]
+                            let wideLeft = (rowStart % 4 == 0)
+                            HStack(spacing: DCFSpacing.xs) {
+                                if let s1 = session.sensor(for: w1.sensorId) {
+                                    GaugeCard(
+                                        widget: w1,
+                                        sensor: s1,
+                                        rawValue: publisher.snapshot.values[s1.id],
+                                        peakValue: publisher.snapshot.peaks[s1.id],
+                                        history: publisher.snapshot.history[s1.id] ?? [],
+                                        unitSystem: session.config.unitSystem,
+                                        palette: palette,
+                                        smoothGauges: session.config.theme.smoothGauges,
+                                        isCustomising: session.isCustomisingDashboard,
+                                        cornerRadius: DCFRadius.nestedInTray
+                                    ) {
+                                        editingWidget = w1
+                                    }
+                                    .frame(maxWidth: wideLeft ? .infinity : 156)
+                                }
+                                if let s2 = session.sensor(for: w2.sensorId) {
+                                    GaugeCard(
+                                        widget: w2,
+                                        sensor: s2,
+                                        rawValue: publisher.snapshot.values[s2.id],
+                                        peakValue: publisher.snapshot.peaks[s2.id],
+                                        history: publisher.snapshot.history[s2.id] ?? [],
+                                        unitSystem: session.config.unitSystem,
+                                        palette: palette,
+                                        smoothGauges: session.config.theme.smoothGauges,
+                                        isCustomising: session.isCustomisingDashboard,
+                                        cornerRadius: DCFRadius.nestedInTray
+                                    ) {
+                                        editingWidget = w2
+                                    }
+                                    .frame(maxWidth: wideLeft ? 156 : .infinity)
+                                }
+                            }
+                        } else if let s1 = session.sensor(for: w1.sensorId) {
+                            GaugeCard(
+                                widget: w1,
+                                sensor: s1,
+                                rawValue: publisher.snapshot.values[s1.id],
+                                peakValue: publisher.snapshot.peaks[s1.id],
+                                history: publisher.snapshot.history[s1.id] ?? [],
+                                unitSystem: session.config.unitSystem,
+                                palette: palette,
+                                smoothGauges: session.config.theme.smoothGauges,
+                                isCustomising: session.isCustomisingDashboard,
+                                cornerRadius: DCFRadius.nestedInTray
+                            ) {
+                                editingWidget = w1
+                            }
                         }
                     }
                 }
@@ -287,33 +387,28 @@ struct DashboardView: View {
     }
 
     private var quickStartCard: some View {
-        VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-            Text("Ready to record telemetry")
-                .font(DCFTypography.cardTitle)
-                .foregroundStyle(palette.ink)
-            Text("Every live or simulated session captures original adapter bytes and decoded samples locally for offline replay.")
-                .font(DCFTypography.body)
-                .foregroundStyle(palette.ink2)
-            HStack(spacing: DCFSpacing.sm) {
-                Button("Connect adapter") {
-                    session.isShowingConnectionSheet = true
-                }
-                .buttonStyle(DCFButtonStyle(variant: .primary, palette: palette))
+        AldrinPlate(palette: palette) {
+            VStack(alignment: .leading, spacing: DCFSpacing.sm) {
+                Text("Ready to record")
+                    .font(DCFTypography.cardTitle)
+                    .foregroundStyle(palette.ink)
+                Text("Live or simulated drives record original adapter bytes locally for replay.")
+                    .font(DCFTypography.appBody)
+                    .foregroundStyle(palette.ink2)
+                HStack(spacing: DCFSpacing.sm) {
+                    Button("Connect") {
+                        session.isShowingConnectionSheet = true
+                    }
+                    .buttonStyle(DCFButtonStyle(variant: .primary, palette: palette))
 
-                Button("Start simulator") {
-                    Task { await session.startSimulator() }
+                    Button("Simulate") {
+                        Task { await session.startSimulator() }
+                    }
+                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
                 }
-                .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
+                .padding(.top, DCFSpacing.xxs)
             }
-            .padding(.top, DCFSpacing.xxs)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DCFSpacing.md)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous)
-                .stroke(palette.line, lineWidth: DCFRadius.borderWidth)
-        )
     }
 
     private func addWidget(_ widget: DashboardWidget) {

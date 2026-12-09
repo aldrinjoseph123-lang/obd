@@ -52,11 +52,16 @@ struct DashboardPage: Identifiable, Codable, Hashable, Sendable {
 
 struct ThemePrefs: Codable, Equatable, Sendable {
     var appearanceMode: DCFAppearanceMode = .opsDark
+    var signal: AldrinSignal? = nil
     var shiftLight: Bool = true
     var shiftFlash: Bool = true
     var shiftRpm: Double = 6500
     var smoothGauges: Bool = true
     var keepScreenOn: Bool = true
+
+    var activeSignal: AldrinSignal {
+        signal ?? .lime
+    }
 }
 
 struct AlertRule: Identifiable, Codable, Hashable, Sendable {

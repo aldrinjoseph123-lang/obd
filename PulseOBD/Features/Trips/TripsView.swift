@@ -9,6 +9,18 @@ struct TripsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    AldrinHeaderBand(
+                        lightLead: "Recorded",
+                        heavyFocus: "trips",
+                        contextDim: "\(tripRepository.trips.count) session(s) archived,",
+                        contextBright: "offline replay ready",
+                        palette: palette
+                    )
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+
                 Section("Last recorded trip") {
                     if let last = tripRepository.lastSuccessfulTrip {
                         lastTripHeroCard(last)
@@ -97,10 +109,16 @@ struct TripsView: View {
                         }
                     }
                 }
+
+                Section {
+                    Color.clear
+                        .frame(height: DCFSpacing.dockClearance)
+                        .listRowBackground(Color.clear)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(palette.bg)
-            .navigationTitle("Trips")
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable {
                 await tripRepository.recoverAndReload()
             }
@@ -146,9 +164,9 @@ struct TripsView: View {
             } label: {
                 Text("Open diagnostics")
                     .font(DCFTypography.buttonLabel)
-                    .frame(maxWidth: .infinity, minHeight: DCFSpacing.touchTargetMin)
-                    .background(palette.accent, in: Capsule())
-                    .foregroundStyle(palette.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(palette.action, in: Capsule())
+                    .foregroundStyle(palette.onAction)
             }
             .buttonStyle(.plain)
         }

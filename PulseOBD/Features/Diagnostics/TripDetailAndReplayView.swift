@@ -251,18 +251,9 @@ struct TripDetailAndReplayView: View {
                                     .foregroundStyle(palette.ink2)
                             }
 
-                            ZStack {
-                                // V-05: 4 dashed horizontal hairline gridlines
-                                VStack {
-                                    ForEach(0..<4, id: \.self) { row in
-                                        if row > 0 { Spacer() }
-                                        Rectangle()
-                                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                                            .foregroundStyle(palette.line)
-                                            .frame(height: 1)
-                                    }
-                                }
-                                GeometryReader { geo in
+                            GeometryReader { geo in
+                                let maxIdx = vals.enumerated().max(by: { $0.element < $1.element })?.offset ?? (vals.count - 1)
+                                ZStack {
                                     Path { p in
                                         for (i, v) in vals.enumerated() {
                                             let x = geo.size.width * CGFloat(i) / CGFloat(vals.count - 1)
@@ -272,9 +263,26 @@ struct TripDetailAndReplayView: View {
                                         }
                                     }
                                     .stroke(palette.ink, lineWidth: 1.5)
+
+                                    let px = geo.size.width * CGFloat(maxIdx) / CGFloat(vals.count - 1)
+                                    let pnorm = (vals[maxIdx] - lo) / (hi - lo)
+                                    let py = geo.size.height * (1 - CGFloat(pnorm))
+                                    Circle()
+                                        .fill(palette.signalMark)
+                                        .frame(width: 6, height: 6)
+                                        .position(x: px, y: py)
                                 }
                             }
-                            .frame(height: 180)
+                            .frame(height: 160)
+
+                            HStack {
+                                Text(String(format: "Low %.1f %@", lo, unit))
+                                Spacer()
+                                Text(String(format: "Peak %.1f %@", hi, unit))
+                            }
+                            .font(DCFTypography.label)
+                            .monospacedDigit()
+                            .foregroundStyle(palette.ink2)
                         }
                         .padding(.vertical, DCFSpacing.xs)
                     } else {
