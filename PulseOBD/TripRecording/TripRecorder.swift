@@ -3,7 +3,7 @@ import CryptoKit
 
 /// Captures raw transport bytes, ELM327 command/response exchanges, decoded PIDs, and diagnostic events continuously during a session.
 actor TripRecorder: ELM327ProtocolObserver {
-    let tripDirectory: URL
+    nonisolated let tripDirectory: URL
     private(set) var manifest: TripManifest
 
     private let rawWriter: RawDataWriter
@@ -63,7 +63,7 @@ actor TripRecorder: ELM327ProtocolObserver {
             pinned: false,
             lastUpdatedAt: Date()
         )
-        try writeManifest()
+        try Self.writeManifest(self.manifest, to: directory)
     }
 
     // MARK: - ELM327ProtocolObserver
@@ -168,18 +168,19 @@ actor TripRecorder: ELM327ProtocolObserver {
         manifest.lastUpdatedAt = Date()
 
         try? await rawWriter.close()
+        try? await sqliteStore.flushBatch()
+        let counts = await sqliteStore.counts()
         await sqliteStore.close()
 
         let rawURL = tripDirectory.appendingPathComponent("raw_capture.bin")
         let sqliteURL = tripDirectory.appendingPathComponent("telemetry.sqlite")
         let rawSize = (try? FileManager.default.attributesOfItem(atPath: rawURL.path)[.size] as? NSNumber)?.int64Value ?? 0
         let rawCount = await rawWriter.frameCount
-        let counts = await sqliteStore.counts()
 
         manifest.sampleCount = max(manifest.sampleCount, counts.samples)
         manifest.exchangeCount = max(manifest.exchangeCount, counts.exchanges)
         manifest.diagnosticEventCount = max(manifest.diagnosticEventCount, counts.events)
-        try? writeManifest()
+        try? Self.writeManifest(manifest, to: tripDirectory)
 
         let integrity = TripIntegrity(
             status: status,
@@ -202,11 +203,11 @@ actor TripRecorder: ELM327ProtocolObserver {
         manifest.durationSec = max(0, Date().timeIntervalSince(manifest.startedAt))
         manifest.recordedPIDIds = Array(recordedPIDSet).sorted()
         manifest.lastUpdatedAt = Date()
-        try? writeManifest()
+        try? Self.writeManifest(manifest, to: tripDirectory)
         lastManifestFlush = Date()
     }
 
-    private func writeManifest() throws {
+    private static func writeManifest(_ manifest: TripManifest, to tripDirectory: URL) throws {
         let url = tripDirectory.appendingPathComponent("manifest.json")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

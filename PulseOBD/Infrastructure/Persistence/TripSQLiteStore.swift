@@ -28,9 +28,9 @@ actor TripSQLiteStore {
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
             ofItemAtPath: fileURL.path
         )
-        try execute("PRAGMA journal_mode=WAL;")
-        try execute("PRAGMA synchronous=NORMAL;")
-        try createTables()
+        try Self.execute("PRAGMA journal_mode=WAL;", on: handle)
+        try Self.execute("PRAGMA synchronous=NORMAL;", on: handle)
+        try Self.createTables(on: handle)
     }
 
     deinit {
@@ -264,7 +264,7 @@ actor TripSQLiteStore {
         return rows
     }
 
-    private func createTables() throws {
+    private static func createTables(on db: OpaquePointer?) throws {
         try execute("""
         CREATE TABLE IF NOT EXISTS telemetry_samples (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -295,7 +295,7 @@ actor TripSQLiteStore {
             correlation_id TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_diag_ts ON diagnostic_events(ts_ms);
-        """)
+        """, on: db)
     }
 
     private func colText(_ stmt: OpaquePointer?, _ idx: Int32) -> String? {
@@ -311,10 +311,14 @@ actor TripSQLiteStore {
     }
 
     private func execute(_ sql: String) throws {
+        try Self.execute(sql, on: db)
+    }
+
+    private static func execute(_ sql: String, on db: OpaquePointer?) throws {
         guard let db else { throw OBDError.storageFailure("SQLite closed") }
         var errMsg: UnsafeMutablePointer<CChar>?
         if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
-            let msg = errMsg.map { String(cString: $0) } ?? lastErrorMessage()
+            let msg = errMsg.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(db))
             if let errMsg { sqlite3_free(errMsg) }
             throw OBDError.storageFailure(msg)
         }
