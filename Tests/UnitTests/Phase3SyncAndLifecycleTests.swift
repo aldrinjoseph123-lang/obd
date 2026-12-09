@@ -9,7 +9,7 @@ final class Phase3SyncAndLifecycleTests: XCTestCase {
             schemaVersion: 2,
             appVersion: "2.0.0",
             adapterName: "OBDLink CX",
-            transportKind: .ble,
+            transportKind: .liveBLE,
             vehicleName: "2024 Hyundai Elantra N",
             protocolName: "ISO 15765-4 CAN 11/500",
             firmware: "STN2255 v5.6.5",
@@ -43,26 +43,28 @@ final class Phase3SyncAndLifecycleTests: XCTestCase {
             StoredTelemetrySample(id: 3, timestamp: base.addingTimeInterval(0.2), sensorId: "01:0C", rawHex: "1F40", value: 2000.0, unit: "rpm"),
             StoredTelemetrySample(id: 4, timestamp: base.addingTimeInterval(0.3), sensorId: "01:05", rawHex: "82", value: 90.0, unit: "°C")
         ]
-        let matrix = CapabilityMatrix(
-            adapter: AdapterCapabilityProfile(
-                name: "OBDLink CX",
-                transportKind: .ble,
-                firmwareIdentifier: "STN2255",
-                supportsSTCommands: true,
-                supportsLowPowerSleep: true,
-                supportsAdaptiveTiming: true,
-                supportsLongMessages: true,
-                isLikelyClone: false
-            ),
-            vehicle: VehicleCapabilityProfile(
-                vin: "KMHLN4DG7RU000001",
-                calibrationId: "CN7N20T001",
-                protocolDescription: "ISO 15765-4 CAN",
-                supportedMode01PIDs: ["01:0C", "01:05"],
-                supportedExtendedPIDs: ["C:n_oil"],
-                extendedTelemetryEnabled: true
-            )
+        let adapter = AdapterCapabilityProfile(
+            adapterName: "OBDLink CX",
+            transportKind: .liveBLE,
+            firmwareIdentifier: "ELM327 v1.5",
+            stnVersion: "STN2255 v5.6.5",
+            isSTNChipset: true,
+            supportsLongMessages: true,
+            supportsFlowControl: true,
+            supportsMultiFrameISOTP: true,
+            supportsLowPowerSleep: true,
+            requiresManualUnplug: false,
+            measuredLatencyMs: 14.0,
+            estimatedMaxPidsPerSec: 30.0
         )
+        let vehicle = VehicleCapabilityProfile(
+            vin: "KMHLN4DG7RU000001",
+            calibrationId: "CN7N20T001",
+            protocolDescription: "ISO 15765-4 CAN",
+            supportedMode01PIDs: ["01:0C", "01:05"],
+            verifiedExtendedPIDs: ["C:n_oil"]
+        )
+        let matrix = ValidationHandshake.computeMatrix(adapter: adapter, vehicle: vehicle)
 
         let envelope = UnifiedEnvelopeBuilder.build(
             manifest: manifest,
