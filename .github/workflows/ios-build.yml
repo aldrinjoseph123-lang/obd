@@ -8,6 +8,7 @@ on:
 jobs:
   build-ios:
     runs-on: macos-15-intel
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -20,18 +21,25 @@ jobs:
         run: xcodegen generate
 
       - name: Run Unit, Storage Recovery & Replay Tests
+        timeout-minutes: 10
         run: |
           set -o pipefail
           SIM_ID=$(xcrun simctl list devices available iPhone -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next((dev['udid'] for r,devs in sorted(d.items(), reverse=True) for dev in devs if dev.get('isAvailable') and 'iPhone' in dev.get('name','')), ''))")
           echo "Using simulator UDID: $SIM_ID"
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
           xcodebuild \
             -project PulseOBD.xcodeproj \
             -scheme PulseOBD \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath build-tests \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 30 \
+            -maximum-test-execution-time-allowance 60 \
             CODE_SIGNING_ALLOWED=NO \
             test 2>&1 | tee test.log || {
-              grep -E "error:|fatal error:|failed|Failing tests:" test.log | tail -n 10 | while IFS= read -r line; do
+              grep -E "error:|fatal error:|failed|Failing tests:|Test Case" test.log | tail -n 15 | while IFS= read -r line; do
                 echo "::error::TEST: ${line}"
               done
               exit 1
