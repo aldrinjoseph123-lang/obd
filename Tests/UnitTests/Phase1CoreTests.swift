@@ -27,31 +27,48 @@ final class Phase1CoreTests: XCTestCase {
         let total = 5000
         let prodDone = expectation(description: "producer")
         let consDone = expectation(description: "consumer")
+        let group = DispatchGroup()
+        var strictlyMonotonic = true
+        var readCount = 0
 
+        group.enter()
         DispatchQueue.global(qos: .userInitiated).async {
             for i in 1...total {
-                let frame = RawOBDFrame(direction: .incomingNotify, commandId: UInt32(i), data: Data([UInt8(i & 0xFF)]))
+                let frame = RawOBDFrame(monotonicNs: UInt64(i), wallClockOffsetMs: 0, direction: .incomingNotify, commandId: UInt32(i), data: Data([UInt8(i & 0xFF)]))
                 ring.push(frame, overwriteOldest: true)
             }
+            group.leave()
             prodDone.fulfill()
         }
 
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             var lastId: UInt32 = 0
-            var readCount = 0
-            let deadline = Date().addingTimeInterval(3.0)
+            let deadline = Date().addingTimeInterval(4.0)
             while readCount < total && Date() < deadline {
                 if let frame = ring.pop() {
-                    XCTAssertGreaterThan(frame.commandId, lastId)
+                    if frame.commandId <= lastId {
+                        strictlyMonotonic = false
+                    }
                     lastId = frame.commandId
                     readCount += 1
+                } else if group.wait(timeout: .now()) == .success {
+                    // Drain any remaining items then exit immediately
+                    while let tail = ring.pop() {
+                        if tail.commandId <= lastId { strictlyMonotonic = false }
+                        lastId = tail.commandId
+                        readCount += 1
+                    }
+                    break
+                } else {
+                    Thread.sleep(forTimeInterval: 0.001)
                 }
             }
-            XCTAssertGreaterThan(readCount, 0)
             consDone.fulfill()
         }
 
-        wait(for: [prodDone, consDone], timeout: 5.0)
+        wait(for: [prodDone, consDone], timeout: 6.0)
+        XCTAssertTrue(strictlyMonotonic)
+        XCTAssertEqual(readCount, total)
     }
 
     func testAtomicDoubleBufferSwapAndRead() {
