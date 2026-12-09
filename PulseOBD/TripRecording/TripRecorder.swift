@@ -144,7 +144,7 @@ actor TripRecorder: ELM327ProtocolObserver {
             hzAccumulator.append(currentHz)
             manifest.averageSamplingHz = hzAccumulator.reduce(0, +) / Double(hzAccumulator.count)
         }
-        if Date().timeIntervalSince(lastManifestFlush) > 2.5 {
+        if manifest.sampleCount <= 5 || Date().timeIntervalSince(lastManifestFlush) > 2.5 {
             await persistIncrementalManifest()
         }
     }

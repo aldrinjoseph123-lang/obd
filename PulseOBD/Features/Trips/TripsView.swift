@@ -4,66 +4,74 @@ struct TripsView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var tripRepository: TripRepository
     @ObservedObject var replayController: ReplayController
+    let palette: DCFPalette
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Last Recorded Trip") {
+                Section("Last recorded trip") {
                     if let last = tripRepository.lastSuccessfulTrip {
                         lastTripHeroCard(last)
                     } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("No trips recorded yet")
-                                .font(.headline)
-                            Text("Connect to an OBD adapter or start the Elantra N Simulator from the Dashboard to create a local diagnostic trip record.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                        DCFEmptyCard(
+                            title: "No recorded trips yet",
+                            message: "Start a live adapter session or simulator session from the Dashboard to create a local diagnostic trip.",
+                            actionTitle: "Start simulator",
+                            palette: palette
+                        ) {
+                            Task { await session.startSimulator() }
                         }
-                        .padding(.vertical, 4)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
                 }
 
                 if let attempt = tripRepository.lastConnectionAttempt {
-                    Section("Last Connection Attempt") {
-                        VStack(alignment: .leading, spacing: 6) {
+                    Section("Last connection attempt") {
+                        let isFailed = attempt.outcome.localizedCaseInsensitiveContains("Fail")
+                        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
                             HStack {
                                 Text(attempt.adapterName)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(DCFTypography.cardTitle)
+                                    .foregroundStyle(palette.ink)
                                 Spacer()
                                 DiagnosticBadge(
                                     title: attempt.outcome,
-                                    color: attempt.outcome.localizedCaseInsensitiveContains("Fail") ? .red : .green
+                                    icon: isFailed ? "xmark.circle" : "checkmark.circle",
+                                    color: isFailed ? palette.danger : palette.success
                                 )
                             }
                             Text(attempt.startedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.ink2)
                             if let lastMsg = attempt.entries.last {
                                 Text(lastMsg.message)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(DCFTypography.body)
+                                    .foregroundStyle(palette.ink2)
                                     .lineLimit(2)
                             }
-                            NavigationLink("Inspect Connection Log (\(attempt.entries.count) events)") {
-                                ConnectionAttemptDetailView(attempt: attempt)
+                            NavigationLink("Inspect connection log (\(attempt.entries.count) events)") {
+                                ConnectionAttemptDetailView(attempt: attempt, palette: palette)
                             }
-                            .font(.subheadline)
+                            .font(DCFTypography.body)
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, DCFSpacing.xxs)
                     }
                 }
 
-                Section("All Trips (\(tripRepository.trips.count))") {
+                Section("All trips (\(tripRepository.trips.count))") {
                     if tripRepository.trips.isEmpty {
-                        Text("Recorded trips appear here with raw capture + SQLite telemetry.")
-                            .foregroundStyle(.secondary)
+                        Text("Recorded trips appear here with raw capture and SQLite telemetry.")
+                            .font(DCFTypography.body)
+                            .foregroundStyle(palette.ink2)
                     } else {
                         ForEach(tripRepository.trips) { trip in
                             NavigationLink {
                                 TripDetailAndReplayView(
                                     manifest: trip,
                                     tripRepository: tripRepository,
-                                    replayController: replayController
+                                    replayController: replayController,
+                                    palette: palette
                                 )
                                 .environmentObject(session)
                             } label: {
@@ -75,7 +83,7 @@ struct TripsView: View {
                                 } label: {
                                     Label(trip.pinned ? "Unpin" : "Pin", systemImage: trip.pinned ? "pin.slash" : "pin")
                                 }
-                                .tint(.orange)
+                                .tint(palette.warning)
                             }
                             .swipeActions(edge: .trailing) {
                                 if trip.tripId != tripRepository.lastSuccessfulTrip?.tripId {
@@ -90,7 +98,9 @@ struct TripsView: View {
                     }
                 }
             }
-            .navigationTitle("Trips & Diagnostics")
+            .scrollContentBackground(.hidden)
+            .background(palette.bg)
+            .navigationTitle("Trips")
             .refreshable {
                 await tripRepository.recoverAndReload()
             }
@@ -99,91 +109,99 @@ struct TripsView: View {
 
     private func lastTripHeroCard(_ trip: TripManifest) -> some View {
         let integrity = tripRepository.loadIntegrity(for: trip.tripId)
-        return VStack(alignment: .leading, spacing: 10) {
+        let isVerified = integrity?.isValid == true
+        return VStack(alignment: .leading, spacing: DCFSpacing.sm) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(trip.startedAt.formatted(date: .abbreviated, time: .shortened))
-                        .font(.headline)
+                        .font(DCFTypography.cardTitle)
+                        .foregroundStyle(palette.ink)
                     Text("\(trip.adapterName) · \(trip.vehicleName)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(DCFTypography.label)
+                        .foregroundStyle(palette.ink2)
                 }
                 Spacer()
                 DiagnosticBadge(
-                    title: integrity?.isValid == true ? "Verified" : trip.status.rawValue.capitalized,
-                    color: integrity?.isValid == true ? .green : .orange
+                    title: isVerified ? "Verified" : trip.status.rawValue.capitalized,
+                    icon: isVerified ? "checkmark.shield" : "exclamationmark.triangle",
+                    color: isVerified ? palette.success : palette.warning
                 )
             }
 
-            HStack(spacing: 16) {
+            HStack(spacing: DCFSpacing.md) {
                 metricCell(title: "Duration", value: formatDuration(trip.durationSec))
-                metricCell(title: "PIDs", value: "\(trip.recordedPIDIds.count)")
+                metricCell(title: "Sensors", value: "\(trip.recordedPIDIds.count)")
                 metricCell(title: "Samples", value: "\(trip.sampleCount)")
                 metricCell(title: "Events", value: "\(trip.diagnosticEventCount)")
             }
 
-            HStack(spacing: 10) {
-                NavigationLink {
-                    TripDetailAndReplayView(
-                        manifest: trip,
-                        tripRepository: tripRepository,
-                        replayController: replayController
-                    )
-                    .environmentObject(session)
-                } label: {
-                    Label("Diagnostics & Replay", systemImage: "waveform.path.ecg")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
+            NavigationLink {
+                TripDetailAndReplayView(
+                    manifest: trip,
+                    tripRepository: tripRepository,
+                    replayController: replayController,
+                    palette: palette
+                )
+                .environmentObject(session)
+            } label: {
+                Text("Open diagnostics")
+                    .font(DCFTypography.buttonLabel)
+                    .frame(maxWidth: .infinity, minHeight: DCFSpacing.touchTargetMin)
+                    .background(palette.accent, in: Capsule())
+                    .foregroundStyle(palette.onAccent)
             }
+            .buttonStyle(.plain)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, DCFSpacing.xxs)
     }
 
     private func metricCell(title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                .font(DCFTypography.label)
+                .foregroundStyle(palette.ink2)
             Text(value)
-                .font(.subheadline.weight(.bold))
+                .font(DCFTypography.cardTitle)
                 .monospacedDigit()
+                .foregroundStyle(palette.ink)
         }
     }
 
     private func tripRow(_ trip: TripManifest) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
             HStack {
                 if trip.pinned {
-                    Image(systemName: "pin.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                    Image(systemName: "pin")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.warning)
                 }
                 Text(trip.startedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.subheadline.weight(.semibold))
+                    .font(DCFTypography.body)
+                    .foregroundStyle(palette.ink)
                 Spacer()
                 DiagnosticBadge(
                     title: trip.status.rawValue.capitalized,
-                    color: trip.status == .completed ? .green : (trip.status == .interrupted ? .orange : .blue)
+                    icon: trip.status == .completed ? "checkmark.circle" : "exclamationmark.triangle",
+                    color: trip.status == .completed ? palette.success : (trip.status == .interrupted ? palette.warning : palette.info)
                 )
             }
-            Text("\(formatDuration(trip.durationSec)) · \(trip.sampleCount) samples · \(trip.exchangeCount) cmds · \(trip.diagnosticEventCount) diag")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text("\(formatDuration(trip.durationSec)) · \(trip.sampleCount) samples · \(trip.exchangeCount) commands · \(trip.diagnosticEventCount) events")
+                .font(DCFTypography.label)
+                .monospacedDigit()
+                .foregroundStyle(palette.ink2)
         }
         .padding(.vertical, 2)
     }
 
     private func formatDuration(_ sec: TimeInterval) -> String {
         let total = Int(sec.rounded())
-        let m = total / 60
-        let s = total % 60
-        return String(format: "%02d:%02d", m, s)
+        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }
 
 private struct ConnectionAttemptDetailView: View {
     let attempt: ConnectionAttemptRecord
+    let palette: DCFPalette
 
     var body: some View {
         List {
@@ -194,22 +212,26 @@ private struct ConnectionAttemptDetailView: View {
             }
             Section("Events (\(attempt.entries.count))") {
                 ForEach(attempt.entries) { entry in
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
                         HStack {
-                            Text(entry.level.uppercased())
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(entry.level == "error" ? .red : (entry.level == "warning" ? .orange : .secondary))
+                            Text(entry.level.capitalized)
+                                .font(DCFTypography.labelMedium)
+                                .foregroundStyle(entry.level == "error" ? palette.danger : (entry.level == "warning" ? palette.warning : palette.ink2))
                             Spacer()
                             Text(entry.timestamp.formatted(date: .omitted, time: .standard))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .font(DCFTypography.label)
+                                .monospacedDigit()
+                                .foregroundStyle(palette.ink3)
                         }
                         Text(entry.message)
-                            .font(.caption)
+                            .font(DCFTypography.body)
+                            .foregroundStyle(palette.ink)
                     }
                 }
             }
         }
-        .navigationTitle("Connection Attempt")
+        .scrollContentBackground(.hidden)
+        .background(palette.bg)
+        .navigationTitle("Connection attempt")
     }
 }

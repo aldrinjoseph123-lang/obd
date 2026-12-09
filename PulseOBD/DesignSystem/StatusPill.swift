@@ -1,63 +1,71 @@
 import SwiftUI
 
+/// K-08 Chip / Connection pill following C-10 (status never carried by color alone: always paired with icon & label)
+/// and L-12 (44x44 minimum touch target).
 struct ConnectionStatusPill: View {
     let state: SessionLifecycleState
     let samplingHz: Double
-    let accent: Color
+    let palette: DCFPalette
     var action: () -> Void
 
-    private var dotColor: Color {
+    private var statusMeta: (icon: String, color: Color) {
         switch state {
-        case .connected: return .green
-        case .recording(_, let kind): return kind == .simulator ? accent : .red
-        case .scanning, .connecting: return .orange
-        case .interrupted: return .yellow
-        case .replaying: return .purple
-        case .error: return .red
-        case .idle: return .secondary
+        case .connected: return ("checkmark.circle", palette.success)
+        case .recording(_, let kind): return (kind == .simulator ? "waveform.circle" : "record.circle", palette.danger)
+        case .scanning, .connecting: return ("dot.radiowaves.left.and.right", palette.warning)
+        case .interrupted: return ("exclamationmark.triangle", palette.warning)
+        case .replaying: return ("play.circle", palette.info)
+        case .error: return ("xmark.octagon", palette.danger)
+        case .idle: return ("circle.dashed", palette.ink3)
         }
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 8, height: 8)
+            HStack(spacing: DCFSpacing.xs) {
+                Image(systemName: statusMeta.icon)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(statusMeta.color)
                 Text(state.shortLabel)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(DCFTypography.body)
+                    .foregroundStyle(palette.ink)
                     .lineLimit(1)
                 if state.isLiveOrSimulated && samplingHz > 0 {
                     Text(String(format: "%.0f Hz", samplingHz))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(DCFTypography.label)
+                        .monospacedDigit()
+                        .foregroundStyle(palette.ink3)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(palette.ink2)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(PulseSurface.cardBackground, in: Capsule())
-            .overlay(Capsule().stroke(PulseSurface.separator.opacity(0.45), lineWidth: 0.75))
+            .padding(.horizontal, DCFSpacing.sm)
+            .frame(minHeight: DCFSpacing.touchTargetMin)
+            .background(palette.surface, in: Capsule())
+            .overlay(Capsule().stroke(palette.line, lineWidth: DCFRadius.borderWidth))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("OBD Connection status")
+        .accessibilityLabel("Adapter connection")
         .accessibilityValue(state.shortLabel)
     }
 }
 
 struct DiagnosticBadge: View {
     let title: String
+    let icon: String
     let color: Color
 
     var body: some View {
-        Text(title)
-            .font(.caption2.weight(.bold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: Capsule())
-            .foregroundStyle(color)
+        HStack(spacing: DCFSpacing.xxs) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .regular))
+            Text(title)
+                .font(DCFTypography.labelMedium)
+        }
+        .padding(.horizontal, DCFSpacing.xs)
+        .frame(minHeight: 28)
+        .background(color.opacity(0.12), in: Capsule())
+        .foregroundStyle(color)
     }
 }

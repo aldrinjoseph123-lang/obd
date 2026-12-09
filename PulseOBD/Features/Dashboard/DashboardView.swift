@@ -4,39 +4,57 @@ struct DashboardView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
     @ObservedObject var replayController: ReplayController
+    let palette: DCFPalette
 
     @State private var editingWidget: DashboardWidget?
     @State private var showAddWidgetSheet = false
     @State private var showAddPageSheet = false
     @State private var show3DCarSheet = false
 
-    private var theme: DriveTheme { session.config.theme.driveTheme }
-
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: DCFSpacing.md) {
                     headerStatusRow
 
                     if let banner = session.recoveredAlertBanner {
-                        bannerCard(banner, color: .orange)
+                        DCFWarningCard(
+                            isCritical: false,
+                            cause: "Previous session interrupted",
+                            impact: banner,
+                            actionTitle: nil,
+                            palette: palette
+                        )
                     }
 
                     if !session.activeAlertMessages.isEmpty {
                         ForEach(Array(session.activeAlertMessages.values), id: \.self) { msg in
-                            bannerCard(msg, color: .red)
+                            DCFWarningCard(
+                                isCritical: true,
+                                cause: msg,
+                                impact: "Sensor crossed configured safety threshold during this session.",
+                                actionTitle: nil,
+                                palette: palette
+                            )
                         }
                     }
 
                     if session.lifecycleState.isReplaying {
-                        replayBanner
+                        replayStatusCard
                     }
 
                     pageSelector
 
                     if let page = session.currentPage {
                         if page.widgets.isEmpty {
-                            emptyPageCard
+                            DCFEmptyCard(
+                                title: "No gauges on this page",
+                                message: "Add a telemetry sensor to start monitoring on this page.",
+                                actionTitle: "Add gauge",
+                                palette: palette
+                            ) {
+                                showAddWidgetSheet = true
+                            }
                         } else {
                             adaptiveGrid(for: page)
                         }
@@ -46,17 +64,17 @@ struct DashboardView: View {
                         quickStartCard
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 20)
+                .padding(.horizontal, DCFSpacing.outerMargin)
+                .padding(.bottom, DCFSpacing.lg)
             }
-            .background(PulseSurface.groupedBackground)
+            .background(palette.bg)
             .navigationTitle("Dashboard")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         show3DCarSheet = true
                     } label: {
-                        Image(systemName: "car.side.fill")
+                        Image(systemName: "car.side")
                     }
                     .accessibilityLabel("Open 3D Elantra N view")
 
@@ -73,7 +91,7 @@ struct DashboardView: View {
                 }
             }
             .sheet(isPresented: $show3DCarSheet) {
-                Car3DView(publisher: publisher)
+                Car3DView(publisher: publisher, palette: palette)
                     .environmentObject(session)
             }
             .sheet(item: $editingWidget) { widget in
@@ -104,74 +122,66 @@ struct DashboardView: View {
             ConnectionStatusPill(
                 state: session.lifecycleState,
                 samplingHz: publisher.snapshot.samplingHz,
-                accent: theme.primaryAccent
+                palette: palette
             ) {
                 session.isShowingConnectionSheet = true
             }
             Spacer()
             if case .recording = session.lifecycleState {
-                DiagnosticBadge(title: "REC", color: .red)
+                DiagnosticBadge(title: "Recording", icon: "record.circle", color: palette.danger)
             }
         }
     }
 
-    private func bannerCard(_ text: String, color: Color) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(color)
-            Text(text)
-                .font(.footnote.weight(.semibold))
-            Spacer()
-        }
-        .padding(12)
-        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var replayBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "play.circle.fill")
-                .foregroundStyle(.purple)
+    private var replayStatusCard: some View {
+        HStack(spacing: DCFSpacing.sm) {
+            Image(systemName: "play.circle")
+                .font(.system(size: 18))
+                .foregroundStyle(palette.info)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Offline Replay Active")
-                    .font(.subheadline.weight(.bold))
+                Text("Offline replay active")
+                    .font(DCFTypography.cardTitle)
+                    .foregroundStyle(palette.ink)
                 Text("Step \(replayController.currentStepIndex + 1) of \(max(1, replayController.steps.count))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(DCFTypography.label)
+                    .foregroundStyle(palette.ink2)
             }
             Spacer()
             Button(replayController.isPlaying ? "Pause" : "Play") {
                 if replayController.isPlaying { replayController.pause() } else { replayController.play() }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.purple)
-            .controlSize(.small)
+            .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
 
             Button("Exit") {
                 Task { await session.exitReplay() }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
         }
-        .padding(12)
-        .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .padding(DCFSpacing.md)
+        .background(palette.info.opacity(0.10), in: RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous)
+                .stroke(palette.info.opacity(0.30), lineWidth: DCFRadius.borderWidth)
+        )
     }
 
     private var pageSelector: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: DCFSpacing.xs) {
                 ForEach(Array(session.config.pages.enumerated()), id: \.element.id) { idx, page in
+                    let isSelected = idx == session.activePageIndex
                     Button {
                         session.activePageIndex = idx
                     } label: {
                         Text(page.title)
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .background(
-                                idx == session.activePageIndex ? theme.primaryAccent.opacity(0.2) : PulseSurface.cardBackground,
-                                in: Capsule()
+                            .font(DCFTypography.body)
+                            .padding(.horizontal, DCFSpacing.md)
+                            .frame(minHeight: DCFSpacing.touchTargetMin)
+                            .background(isSelected ? palette.accent : palette.surface, in: Capsule())
+                            .foregroundStyle(isSelected ? palette.onAccent : palette.ink)
+                            .overlay(
+                                Capsule().stroke(isSelected ? Color.clear : palette.line, lineWidth: DCFRadius.borderWidth)
                             )
-                            .foregroundStyle(idx == session.activePageIndex ? theme.primaryAccent : .primary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -180,49 +190,36 @@ struct DashboardView: View {
                     Button {
                         showAddPageSheet = true
                     } label: {
-                        Label("Page", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(PulseSurface.cardBackground, in: Capsule())
+                        Label("Add page", systemImage: "plus")
+                            .font(DCFTypography.body)
+                            .padding(.horizontal, DCFSpacing.sm)
+                            .frame(minHeight: DCFSpacing.touchTargetMin)
+                            .background(palette.surface2, in: Capsule())
+                            .foregroundStyle(palette.ink)
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         showAddWidgetSheet = true
                     } label: {
-                        Label("Gauge", systemImage: "plus.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(theme.primaryAccent.opacity(0.2), in: Capsule())
+                        Label("Add gauge", systemImage: "plus.circle")
+                            .font(DCFTypography.body)
+                            .padding(.horizontal, DCFSpacing.sm)
+                            .frame(minHeight: DCFSpacing.touchTargetMin)
+                            .background(palette.surface2, in: Capsule())
+                            .foregroundStyle(palette.ink)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
-    }
-
-    private var emptyPageCard: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "gauge.with.dots.needle.33percent")
-                .font(.largeTitle)
-                .foregroundStyle(theme.primaryAccent)
-            Text("No gauges on this page")
-                .font(.headline)
-            Button("Add Gauge") {
-                showAddWidgetSheet = true
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(28)
-        .background(PulseSurface.cardBackground, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func adaptiveGrid(for page: DashboardPage) -> some View {
         let heroWidgets = page.widgets.filter { $0.span >= 2 || $0.style == .heroArc }
         let gridWidgets = page.widgets.filter { $0.span == 1 && $0.style != .heroArc }
 
-        return VStack(spacing: 12) {
+        return VStack(spacing: DCFSpacing.sm) {
             ForEach(heroWidgets) { widget in
                 if let sensor = session.sensor(for: widget.sensorId) {
                     GaugeCard(
@@ -232,7 +229,8 @@ struct DashboardView: View {
                         peakValue: publisher.snapshot.peaks[sensor.id],
                         history: publisher.snapshot.history[sensor.id] ?? [],
                         unitSystem: session.config.unitSystem,
-                        themePrefs: session.config.theme,
+                        palette: palette,
+                        smoothGauges: session.config.theme.smoothGauges,
                         isCustomising: session.isCustomisingDashboard
                     ) {
                         editingWidget = widget
@@ -240,7 +238,7 @@ struct DashboardView: View {
                 }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], spacing: 12) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: DCFSpacing.sm)], spacing: DCFSpacing.sm) {
                 ForEach(gridWidgets) { widget in
                     if let sensor = session.sensor(for: widget.sensorId) {
                         GaugeCard(
@@ -250,7 +248,8 @@ struct DashboardView: View {
                             peakValue: publisher.snapshot.peaks[sensor.id],
                             history: publisher.snapshot.history[sensor.id] ?? [],
                             unitSystem: session.config.unitSystem,
-                            themePrefs: session.config.theme,
+                            palette: palette,
+                            smoothGauges: session.config.theme.smoothGauges,
                             isCustomising: session.isCustomisingDashboard
                         ) {
                             editingWidget = widget
@@ -262,28 +261,33 @@ struct DashboardView: View {
     }
 
     private var quickStartCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: DCFSpacing.sm) {
             Text("Ready to record telemetry")
-                .font(.headline)
-            Text("Every live or simulator session writes raw BLE/ELM327 frames and decoded samples continuously so you can inspect and replay trips offline.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Button("Connect BLE Adapter") {
+                .font(DCFTypography.cardTitle)
+                .foregroundStyle(palette.ink)
+            Text("Every live or simulated session captures original adapter bytes and decoded samples locally for offline replay.")
+                .font(DCFTypography.body)
+                .foregroundStyle(palette.ink2)
+            HStack(spacing: DCFSpacing.sm) {
+                Button("Connect adapter") {
                     session.isShowingConnectionSheet = true
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.primaryAccent)
+                .buttonStyle(DCFButtonStyle(variant: .primary, palette: palette))
 
-                Button("Try Simulator") {
+                Button("Start simulator") {
                     Task { await session.startSimulator() }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
             }
+            .padding(.top, DCFSpacing.xxs)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(PulseSurface.cardBackground, in: RoundedRectangle(cornerRadius: 16))
+        .padding(DCFSpacing.md)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous)
+                .stroke(palette.line, lineWidth: DCFRadius.borderWidth)
+        )
     }
 
     private func addWidget(_ widget: DashboardWidget) {
@@ -316,9 +320,7 @@ private struct EditWidgetSheet: View {
             Form {
                 Section("Sensor") {
                     Picker("Sensor", selection: $widget.sensorId) {
-                        ForEach(session.allSensors) { s in
-                            Text("\(s.name) (\(s.id))").tag(s.id)
-                        }
+                        ForEach(session.allSensors) { s in Text("\(s.name) (\(s.id))").tag(s.id) }
                     }
                     TextField("Custom label (optional)", text: Binding(
                         get: { widget.customLabel ?? "" },
@@ -342,7 +344,7 @@ private struct EditWidgetSheet: View {
                     }
                 }
             }
-            .navigationTitle("Edit Gauge")
+            .navigationTitle("Edit gauge")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -365,9 +367,7 @@ private struct AddWidgetSheet: View {
         NavigationStack {
             Form {
                 Picker("Sensor", selection: $selectedSensorId) {
-                    ForEach(session.allSensors) { s in
-                        Text("\(s.name) [\(s.id)]").tag(s.id)
-                    }
+                    ForEach(session.allSensors) { s in Text("\(s.name) [\(s.id)]").tag(s.id) }
                 }
                 Picker("Style", selection: $style) {
                     ForEach(WidgetStyle.allCases) { st in Text(st.rawValue).tag(st) }
@@ -377,7 +377,7 @@ private struct AddWidgetSheet: View {
                     Text("Full width").tag(2)
                 }
             }
-            .navigationTitle("Add Gauge")
+            .navigationTitle("Add gauge")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -403,7 +403,7 @@ private struct AddPageSheet: View {
                 TextField("Page title", text: $title)
                 TextField("Subtitle (optional)", text: $subtitle)
             }
-            .navigationTitle("New Dashboard Page")
+            .navigationTitle("New dashboard page")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {

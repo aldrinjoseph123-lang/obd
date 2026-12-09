@@ -4,6 +4,8 @@ struct ConnectionSheetView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var bleManager: LiveBLEManager
     @ObservedObject var tripRepository: TripRepository
+    let palette: DCFPalette
+
     @Environment(\.dismiss) private var dismiss
     @State private var showAllBLE = false
 
@@ -16,10 +18,11 @@ struct ConnectionSheetView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Session Status") {
+                Section("Status") {
                     HStack {
                         Text(session.lifecycleState.shortLabel)
-                            .font(.subheadline.weight(.semibold))
+                            .font(DCFTypography.cardTitle)
+                            .foregroundStyle(palette.ink)
                         Spacer()
                         if session.lifecycleState.isLiveOrSimulated {
                             Button("Disconnect", role: .destructive) {
@@ -28,41 +31,38 @@ struct ConnectionSheetView: View {
                             .buttonStyle(.bordered)
                         }
                     }
-                    Text("Plug your BLE ELM327 scanner (vLinker, IOS-Vlink, OBDII) into the OBD-II port and turn ignition on before scanning.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("Plug your BLE scanner into the OBD-II port and turn ignition on before scanning.")
+                        .font(DCFTypography.body)
+                        .foregroundStyle(palette.ink2)
                 }
 
                 Section("Connect") {
-                    Button {
+                    Button(session.lifecycleState == .scanning ? "Stop scan" : "Scan adapters") {
                         if case .scanning = session.lifecycleState {
                             session.stopScan()
                         } else {
                             session.startScan()
                         }
-                    } label: {
-                        Label(
-                            session.lifecycleState == .scanning ? "Stop scanning" : "Scan for BLE adapters",
-                            systemImage: "dot.radiowaves.left.and.right"
-                        )
                     }
+                    .buttonStyle(DCFButtonStyle(variant: .primary, palette: palette))
 
-                    Button {
+                    Button("Start simulator") {
                         Task {
                             await session.startSimulator()
                             dismiss()
                         }
-                    } label: {
-                        Label("Start Elantra N Simulator (ISO 15765-4)", systemImage: "play.circle.fill")
                     }
+                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
 
                     Toggle("Show all nearby BLE devices", isOn: $showAllBLE)
+                        .font(DCFTypography.body)
                 }
 
-                Section("Discovered BLE Devices") {
+                Section("Discovered BLE adapters") {
                     if visibleAdapters.isEmpty {
-                        Text(session.lifecycleState == .scanning ? "Scanning…" : "No BLE adapters discovered yet.")
-                            .foregroundStyle(.secondary)
+                        Text(session.lifecycleState == .scanning ? "Scanning for nearby BLE adapters." : "No BLE adapters found yet. Tap Scan adapters above.")
+                            .font(DCFTypography.body)
+                            .foregroundStyle(palette.ink2)
                     } else {
                         ForEach(visibleAdapters) { adapter in
                             Button {
@@ -75,20 +75,23 @@ struct ConnectionSheetView: View {
                             } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(adapter.name).font(.subheadline.weight(.semibold))
+                                        HStack(spacing: DCFSpacing.xs) {
+                                            Text(adapter.name)
+                                                .font(DCFTypography.cardTitle)
+                                                .foregroundStyle(palette.ink)
                                             if adapter.isLikelyOBD {
-                                                DiagnosticBadge(title: "OBD", color: .cyan)
+                                                DiagnosticBadge(title: "OBD", icon: "checkmark.circle", color: palette.info)
                                             }
                                         }
                                         Text(adapter.id.uuidString)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
+                                            .font(DCFTypography.label)
+                                            .foregroundStyle(palette.ink3)
                                     }
                                     Spacer()
                                     Text("\(adapter.rssi) dBm")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                        .font(DCFTypography.label)
+                                        .monospacedDigit()
+                                        .foregroundStyle(palette.ink2)
                                 }
                             }
                         }
@@ -96,16 +99,18 @@ struct ConnectionSheetView: View {
                 }
 
                 if let attempt = tripRepository.lastConnectionAttempt {
-                    Section("Connection Attempt Log") {
+                    Section("Connection attempt log") {
                         ForEach(attempt.entries.suffix(25).reversed()) { entry in
-                            Text("[\(entry.level.uppercased())] \(entry.message)")
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundStyle(entry.level == "error" ? .red : .secondary)
+                            Text("[\(entry.level.capitalized)] \(entry.message)")
+                                .font(DCFTypography.monoCaption)
+                                .foregroundStyle(entry.level == "error" ? palette.danger : palette.ink2)
                         }
                     }
                 }
             }
-            .navigationTitle("OBD Connection")
+            .scrollContentBackground(.hidden)
+            .background(palette.bg)
+            .navigationTitle("Connection")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
             }

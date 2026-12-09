@@ -41,4 +41,11 @@ final class FormulaAndParserTests: XCTestCase {
             XCTAssertEqual(err as? OBDError, OBDError.noData(command: "22E001"))
         }
     }
+
+    func testDCFThemeTokensLoad() {
+        let doc = DCFThemeDocument.loaded
+        XCTAssertEqual(doc.theme.accent, "#FF7A3D")
+        XCTAssertEqual(doc.color.opsDark.bg, "#0A0A0B")
+        XCTAssertEqual(doc.color.calmLight.bg, "#F4F4F2")
+    }
 }

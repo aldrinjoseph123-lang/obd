@@ -107,6 +107,11 @@ final class ReplayController: ObservableObject {
                     if let firstErr = result.errors.first {
                         errMsg = firstErr.localizedDescription
                     }
+                } else {
+                    let upperResp = ex.response.uppercased()
+                    if upperResp.contains("NO DATA") || upperResp.contains("ERROR") || upperResp.contains("UNABLE TO CONNECT") || upperResp.contains("?") {
+                        errMsg = "Adapter/ECU error on \(cmd): \(ex.response.trimmingCharacters(in: .whitespacesAndNewlines))"
+                    }
                 }
             }
 

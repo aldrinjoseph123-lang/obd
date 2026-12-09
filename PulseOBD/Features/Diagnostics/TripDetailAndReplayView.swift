@@ -5,6 +5,7 @@ struct TripDetailAndReplayView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var tripRepository: TripRepository
     @ObservedObject var replayController: ReplayController
+    let palette: DCFPalette
 
     @State private var activeTab = 0
     @State private var rawFrames: [CapturedRawFrame] = []
@@ -22,13 +23,13 @@ struct TripDetailAndReplayView: View {
                 Text("Replay").tag(0)
                 Text("Charts").tag(1)
                 Text("Commands").tag(2)
-                Text("Raw & Diag").tag(3)
+                Text("Raw & events").tag(3)
             }
             .pickerStyle(.segmented)
-            .padding()
+            .padding(DCFSpacing.md)
 
             if isLoading {
-                ProgressView("Loading trip capture…")
+                ProgressView("Loading trip capture")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 switch activeTab {
@@ -39,7 +40,8 @@ struct TripDetailAndReplayView: View {
                 }
             }
         }
-        .navigationTitle("Trip Diagnostics")
+        .background(palette.bg)
+        .navigationTitle("Trip diagnostics")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -60,13 +62,13 @@ struct TripDetailAndReplayView: View {
 
     private var replayTab: some View {
         List {
-            Section("Offline Replay Pipeline") {
-                Text("Replays the recorded ELM327 command/response stream through the same parser, formula engine, and telemetry publisher used for live driving.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Section("Offline replay pipeline") {
+                Text("Replays the recorded command stream through the same parser, formula engine, and telemetry engine used for live driving.")
+                    .font(DCFTypography.body)
+                    .foregroundStyle(palette.ink2)
 
-                HStack(spacing: 10) {
-                    Button {
+                HStack(spacing: DCFSpacing.xs) {
+                    Button(replayController.isPlaying ? "Pause replay" : "Start replay") {
                         if replayController.isPlaying {
                             replayController.pause()
                         } else if replayController.activeTrip?.tripId != manifest.tripId {
@@ -74,37 +76,26 @@ struct TripDetailAndReplayView: View {
                         } else {
                             replayController.play()
                         }
-                    } label: {
-                        Label(replayController.isPlaying ? "Pause" : "Play", systemImage: replayController.isPlaying ? "pause.fill" : "play.fill")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(DCFButtonStyle(variant: .primary, palette: palette))
 
-                    Button {
+                    DCFIconButton(systemName: "backward.frame", accessibilityLabelText: "Previous step", palette: palette) {
                         Task {
                             if replayController.activeTrip?.tripId != manifest.tripId {
                                 await session.startOfflineReplay(for: manifest)
                             }
                             await replayController.stepPrevious()
                         }
-                    } label: {
-                        Image(systemName: "backward.frame.fill")
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Previous step")
 
-                    Button {
+                    DCFIconButton(systemName: "forward.frame", accessibilityLabelText: "Next step", palette: palette) {
                         Task {
                             if replayController.activeTrip?.tripId != manifest.tripId {
                                 await session.startOfflineReplay(for: manifest)
                             }
                             await replayController.stepNext()
                         }
-                    } label: {
-                        Image(systemName: "forward.frame.fill")
                     }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Next step")
                 }
 
                 Picker("Speed", selection: $replayController.speed) {
@@ -114,88 +105,101 @@ struct TripDetailAndReplayView: View {
                 }
                 .pickerStyle(.segmented)
 
-                Toggle("Pause at response failures (Breakpoint)", isOn: $replayController.breakOnFailure)
+                Toggle("Pause on response failures", isOn: $replayController.breakOnFailure)
 
                 if replayController.totalFailuresCount > 0 {
-                    Button {
+                    Button("Jump to next failure (\(replayController.totalFailuresCount))") {
                         Task { await replayController.jumpToNextFailure() }
-                    } label: {
-                        Label("Jump to next failure (\(replayController.totalFailuresCount) total)", systemImage: "ant.fill")
                     }
+                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
                 }
             }
 
             if let reason = replayController.hitBreakpointReason {
-                Section("Breakpoint Paused") {
-                    Text(reason)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.red)
+                Section("Breakpoint paused") {
+                    DCFWarningCard(
+                        isCritical: true,
+                        cause: "Decoder failure at current frame",
+                        impact: reason,
+                        actionTitle: "Step next",
+                        palette: palette
+                    ) {
+                        Task { await replayController.stepNext() }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
             }
 
             if let step = replayController.currentStep {
-                Section("Current Step (#\(step.id + 1) of \(replayController.steps.count))") {
+                Section("Step \(step.id + 1) of \(replayController.steps.count)") {
                     LabeledContent("Command", value: step.exchange.command)
                     LabeledContent("Latency", value: String(format: "%.1f ms", step.exchange.latencyMs))
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Original Response (ASCII)")
-                            .font(.caption.bold())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
+                        Text("Original response (ASCII)")
+                            .font(DCFTypography.label)
+                            .foregroundStyle(palette.ink2)
                         Text(step.exchange.response.trimmingCharacters(in: .whitespacesAndNewlines))
-                            .font(.system(.caption, design: .monospaced))
+                            .font(DCFTypography.monoCaption)
+                            .foregroundStyle(palette.ink)
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Original Response (Hex)")
-                            .font(.caption.bold())
-                            .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
+                        Text("Original response (Hex)")
+                            .font(DCFTypography.label)
+                            .foregroundStyle(palette.ink2)
                         Text(step.rawHex)
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .font(DCFTypography.monoCaption)
+                            .foregroundStyle(palette.ink2)
                     }
 
                     if step.decodedReadings.isEmpty {
-                        Text(step.errorMessage ?? "Control/initialization command (no PID value decoded)")
-                            .font(.caption)
-                            .foregroundStyle(step.hasFailure ? .red : .secondary)
+                        Text(step.errorMessage ?? "Control or discovery command (no PID value decoded)")
+                            .font(DCFTypography.body)
+                            .foregroundStyle(step.hasFailure ? palette.danger : palette.ink2)
                     } else {
                         ForEach(step.decodedReadings, id: \.sensorId) { r in
                             HStack {
                                 Text(session.sensor(for: r.sensorId)?.name ?? r.sensorId)
+                                    .font(DCFTypography.body)
                                 Spacer()
                                 Text("\(String(format: "%.2f", r.value)) \(r.unit)")
-                                    .font(.subheadline.weight(.bold))
+                                    .font(DCFTypography.body)
                                     .monospacedDigit()
+                                    .foregroundStyle(palette.ink)
                             }
                         }
                     }
                 }
             }
 
-            Section("Manifest & Integrity") {
+            Section("Manifest and integrity") {
                 LabeledContent("Status", value: manifest.status.rawValue.capitalized)
                 LabeledContent("Firmware", value: manifest.firmware)
                 LabeledContent("Protocol", value: manifest.protocolName)
-                LabeledContent("Avg Sampling", value: String(format: "%.1f Hz", manifest.averageSamplingHz))
+                LabeledContent("Average sampling", value: String(format: "%.1f Hz", manifest.averageSamplingHz))
                 if let integrity {
-                    LabeledContent("Raw Capture", value: "\(integrity.rawFrameCount) frames (\(integrity.rawBytesLength) B)")
-                    LabeledContent("SHA-256 (raw)", value: String(integrity.rawCaptureSHA256.prefix(16)) + "…")
+                    LabeledContent("Raw capture", value: "\(integrity.rawFrameCount) frames (\(integrity.rawBytesLength) B)")
+                    LabeledContent("Raw SHA-256", value: String(integrity.rawCaptureSHA256.prefix(16)) + "…")
                 }
             }
         }
+        .scrollContentBackground(.hidden)
     }
 
-    // MARK: - Telemetry Charts Tab
+    // MARK: - Telemetry Charts Tab (V-01..V-06)
 
     private var chartsTab: some View {
         let availableSensorIds = Array(Set(samples.map(\.sensorId))).sorted()
         let filtered = samples.filter { $0.sensorId == selectedChartSensorId }
+        let selectedSensor = session.sensor(for: selectedChartSensorId)
 
         return List {
             if availableSensorIds.isEmpty {
-                Text("No decoded samples recorded in this trip.")
-                    .foregroundStyle(.secondary)
+                Text("No decoded telemetry samples recorded in this trip.")
+                    .font(DCFTypography.body)
+                    .foregroundStyle(palette.ink2)
             } else {
                 Section("Sensor") {
                     Picker("Sensor", selection: $selectedChartSensorId) {
@@ -205,131 +209,165 @@ struct TripDetailAndReplayView: View {
                     }
                 }
 
-                Section("Telemetry Graph (\(filtered.count) samples)") {
+                Section("Telemetry series (\(filtered.count) samples)") {
                     if filtered.count >= 2 {
                         let vals = filtered.map(\.value)
                         let lo = vals.min() ?? 0
                         let hi = max(lo + 0.001, vals.max() ?? 1)
-                        VStack(alignment: .leading, spacing: 8) {
-                            GeometryReader { geo in
-                                Path { p in
-                                    for (i, v) in vals.enumerated() {
-                                        let x = geo.size.width * CGFloat(i) / CGFloat(vals.count - 1)
-                                        let norm = (v - lo) / (hi - lo)
-                                        let y = geo.size.height * (1 - CGFloat(norm))
-                                        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                        let latestVal = vals.last ?? 0
+                        let unit = selectedSensor?.unit ?? ""
+
+                        VStack(alignment: .leading, spacing: DCFSpacing.sm) {
+                            // V-01: Value printed beside/above chart at card-numeral size
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(String(format: "%.1f", latestVal))
+                                    .font(DCFTypography.cardNumeral)
+                                    .monospacedDigit()
+                                    .foregroundStyle(palette.ink)
+                                Text(unit)
+                                    .font(DCFTypography.body)
+                                    .foregroundStyle(palette.ink3)
+                                Spacer()
+                                Text(String(format: "Range %.1f – %.1f %@", lo, hi, unit))
+                                    .font(DCFTypography.label)
+                                    .monospacedDigit()
+                                    .foregroundStyle(palette.ink2)
+                            }
+
+                            ZStack {
+                                // V-05: 4 dashed horizontal hairline gridlines
+                                VStack {
+                                    ForEach(0..<4, id: \.self) { row in
+                                        if row > 0 { Spacer() }
+                                        Rectangle()
+                                            .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                            .foregroundStyle(palette.line)
+                                            .frame(height: 1)
                                     }
                                 }
-                                .stroke(Color.accentColor, lineWidth: 2)
+                                GeometryReader { geo in
+                                    Path { p in
+                                        for (i, v) in vals.enumerated() {
+                                            let x = geo.size.width * CGFloat(i) / CGFloat(vals.count - 1)
+                                            let norm = (v - lo) / (hi - lo)
+                                            let y = geo.size.height * (1 - CGFloat(norm))
+                                            if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
+                                        }
+                                    }
+                                    .stroke(palette.ink, lineWidth: 1.5)
+                                }
                             }
                             .frame(height: 180)
-
-                            HStack {
-                                Text(String(format: "Min: %.1f", lo))
-                                Spacer()
-                                Text(String(format: "Max: %.1f", hi))
-                            }
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, DCFSpacing.xs)
                     } else {
-                        Text("Need at least 2 samples to plot.")
-                            .foregroundStyle(.secondary)
+                        Text("Need at least two samples to plot a chart.")
+                            .font(DCFTypography.body)
+                            .foregroundStyle(palette.ink2)
                     }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
     }
 
     // MARK: - Commands Tab
 
     private var commandsTab: some View {
         List(exchanges.prefix(300)) { ex in
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
                 HStack {
                     Text(ex.command)
-                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                        .font(DCFTypography.monoCaption)
+                        .foregroundStyle(palette.ink)
                     Spacer()
                     Text(String(format: "%.0f ms", ex.latencyMs))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .font(DCFTypography.label)
+                        .monospacedDigit()
+                        .foregroundStyle(palette.ink3)
                 }
                 Text(ex.response.replacingOccurrences(of: "\r", with: " "))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .font(DCFTypography.monoCaption)
+                    .foregroundStyle(palette.ink2)
                     .lineLimit(3)
             }
             .padding(.vertical, 2)
         }
+        .scrollContentBackground(.hidden)
     }
 
     // MARK: - Raw & Diagnostic Events Tab
 
     private var rawAndDiagnosticsTab: some View {
         List {
-            Section("Diagnostic Events (\(diagnosticEvents.count))") {
+            Section("Diagnostic events (\(diagnosticEvents.count))") {
                 if diagnosticEvents.isEmpty {
-                    Text("No errors or warnings logged.")
-                        .foregroundStyle(.secondary)
+                    Text("No errors or warnings recorded.")
+                        .font(DCFTypography.body)
+                        .foregroundStyle(palette.ink2)
                 } else {
                     ForEach(diagnosticEvents) { ev in
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
                             HStack {
                                 DiagnosticBadge(
-                                    title: "\(ev.category.rawValue.uppercased()) · \(ev.severity.rawValue.uppercased())",
-                                    color: ev.severity == .error ? .red : .orange
+                                    title: "\(ev.category.rawValue.capitalized) · \(ev.severity.rawValue.capitalized)",
+                                    icon: ev.severity == .error ? "xmark.octagon" : "exclamationmark.triangle",
+                                    color: ev.severity == .error ? palette.danger : palette.warning
                                 )
                                 Spacer()
                                 Text(ev.timestamp.formatted(date: .omitted, time: .standard))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .font(DCFTypography.label)
+                                    .monospacedDigit()
+                                    .foregroundStyle(palette.ink3)
                             }
                             Text(ev.message)
-                                .font(.caption)
+                                .font(DCFTypography.body)
+                                .foregroundStyle(palette.ink)
                             if let cmd = ev.command {
                                 Text("Command: \(cmd)")
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundStyle(.secondary)
+                                    .font(DCFTypography.monoCaption)
+                                    .foregroundStyle(palette.ink2)
                             }
                         }
                     }
                 }
             }
 
-            Section("Raw Transport Frames (\(rawFrames.count))") {
+            Section("Raw transport frames (\(rawFrames.count))") {
                 ForEach(rawFrames.prefix(250)) { frame in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(frameDirectionLabel(frame.direction))
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(frame.direction == .outgoingWrite ? .cyan : .green)
+                                .font(DCFTypography.labelMedium)
+                                .foregroundStyle(frame.direction == .outgoingWrite ? palette.info : palette.success)
                             if !frame.note.isEmpty {
                                 Text(frame.note)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .font(DCFTypography.label)
+                                    .foregroundStyle(palette.ink2)
                             }
                             Spacer()
                             Text("\(frame.payload.count) B")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .font(DCFTypography.label)
+                                .monospacedDigit()
+                                .foregroundStyle(palette.ink3)
                         }
                         Text(frame.payload.map { String(format: "%02X", $0) }.joined(separator: " "))
-                            .font(.system(.caption2, design: .monospaced))
-                            .foregroundStyle(.secondary)
+                            .font(DCFTypography.monoCaption)
+                            .foregroundStyle(palette.ink2)
                             .lineLimit(2)
                     }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
     }
 
     private func frameDirectionLabel(_ dir: TransportDirection) -> String {
         switch dir {
-        case .outgoingWrite: return "TX →"
-        case .incomingNotify: return "RX ←"
-        case .connectionEvent: return "CONN"
-        case .diagnosticError: return "ERR"
+        case .outgoingWrite: return "TX"
+        case .incomingNotify: return "RX"
+        case .connectionEvent: return "Connection"
+        case .diagnosticError: return "Error"
         }
     }
 

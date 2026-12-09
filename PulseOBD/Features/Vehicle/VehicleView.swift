@@ -3,6 +3,8 @@ import SwiftUI
 struct VehicleView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
+    let palette: DCFPalette
+
     @State private var searchText = ""
     @State private var showAddCustomPID = false
     @State private var editingCustomPID: OBDSensor?
@@ -28,103 +30,104 @@ struct VehicleView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Vehicle Profile") {
+                Section("Vehicle profile") {
                     LabeledContent("Model", value: session.config.vehicleProfile.name)
                     LabeledContent("Transmission", value: session.config.vehicleProfile.transmission)
                     LabeledContent("Protocol", value: session.config.vehicleProfile.canProtocolHint)
                     NavigationLink {
-                        Car3DView(publisher: publisher)
+                        Car3DView(publisher: publisher, palette: palette)
                             .environmentObject(session)
                     } label: {
-                        Label("Interactive 3D Elantra N", systemImage: "car.side.fill")
+                        Label("Interactive 3D Elantra N", systemImage: "car.side")
                     }
                 }
 
-                Section("Diagnostics (DTC)") {
+                Section("Trouble codes (DTC)") {
                     HStack {
                         Button {
                             Task { await session.scanDTCs() }
                         } label: {
-                            Label(session.isScanningDTCs ? "Scanning…" : "Scan Fault Codes", systemImage: "stethoscope")
+                            Label(session.isScanningDTCs ? "Scanning" : "Scan codes", systemImage: "stethoscope")
                         }
                         .disabled(!session.lifecycleState.isLiveOrSimulated || session.isScanningDTCs)
 
                         Spacer()
 
-                        Button("Clear", role: .destructive) {
+                        Button("Clear codes", role: .destructive) {
                             showClearDTCConfirm = true
                         }
                         .disabled(session.dtcs.isEmpty || !session.lifecycleState.isLiveOrSimulated)
                     }
 
                     if session.dtcs.isEmpty {
-                        Text(session.lifecycleState.isLiveOrSimulated ? "No trouble codes detected." : "Connect to scan Mode 03 / 07 codes.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        Text(session.lifecycleState.isLiveOrSimulated ? "No trouble codes detected." : "Connect an adapter or simulator to scan Mode 03 and 07 codes.")
+                            .font(DCFTypography.body)
+                            .foregroundStyle(palette.ink2)
                     } else {
                         ForEach(session.dtcs) { dtc in
                             HStack {
                                 Text(dtc.code)
-                                    .font(.system(.headline, design: .monospaced))
-                                    .foregroundStyle(dtc.isPending ? .orange : .red)
+                                    .font(DCFTypography.monoCaption)
+                                    .foregroundStyle(dtc.isPending ? palette.warning : palette.danger)
                                 Spacer()
                                 Text(dtc.isPending ? "Pending" : "Confirmed")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(DCFTypography.label)
+                                    .foregroundStyle(palette.ink2)
                             }
                         }
                     }
                 }
 
-                Section {
+                Section("Sensor alerts") {
                     ForEach($session.config.alerts) { $rule in
                         let name = session.sensor(for: rule.sensorId)?.name ?? rule.sensorId
                         Toggle(name, isOn: $rule.enabled)
+                            .font(DCFTypography.body)
                     }
                     .onDelete { offsets in
                         session.config.alerts.remove(atOffsets: offsets)
                     }
-                    Button("Add Alert Rule") {
+                    Button("Add alert rule") {
                         showAddAlert = true
                     }
-                } header: {
-                    Text("Sensor Alerts")
                 }
 
-                Section {
+                Section("Elantra N Mode 22 and custom sensors") {
                     ForEach(filteredCustom) { pid in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(pid.name)
-                                        .font(.subheadline.weight(.semibold))
+                                        .font(DCFTypography.cardTitle)
+                                        .foregroundStyle(palette.ink)
                                     Text("\(pid.header) · \(pid.command) · \(pid.formula)")
-                                        .font(.system(.caption, design: .monospaced))
-                                        .foregroundStyle(.secondary)
+                                        .font(DCFTypography.monoCaption)
+                                        .foregroundStyle(palette.ink2)
                                 }
                                 Spacer()
                                 Text(pid.formatValue(publisher.snapshot.values[pid.id], unitSystem: session.config.unitSystem))
-                                    .font(.subheadline.weight(.bold))
+                                    .font(DCFTypography.cardTitle)
                                     .monospacedDigit()
+                                    .foregroundStyle(palette.ink)
                             }
 
                             if let testMsg = testResultById[pid.id] {
                                 Text(testMsg)
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                                    .font(DCFTypography.label)
+                                    .foregroundStyle(palette.warning)
                             }
 
-                            HStack(spacing: 12) {
-                                Button("Test") {
+                            HStack(spacing: DCFSpacing.sm) {
+                                Button("Test sensor") {
                                     Task {
-                                        testResultById[pid.id] = "Asking ECU…"
+                                        testResultById[pid.id] = "Querying ECU"
                                         testResultById[pid.id] = await session.testCustomPid(pid)
                                     }
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
 
-                                Button("Add to Page") {
+                                Button("Add to page") {
                                     addSensorToActivePage(pid)
                                 }
                                 .buttonStyle(.bordered)
@@ -133,56 +136,61 @@ struct VehicleView: View {
                                 Spacer()
 
                                 Button("Edit") { editingCustomPID = pid }
-                                    .font(.caption)
+                                    .font(DCFTypography.body)
                             }
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, DCFSpacing.xxs)
                     }
 
-                    Button("Restore Elantra N Pack Defaults") {
+                    Button("Restore Elantra N defaults") {
                         session.restoreElantraNPackDefaults()
                     }
-                } header: {
-                    Text("Elantra N Mode 22 & Custom PIDs")
                 }
 
-                Section("Standard OBD-II Sensors") {
+                Section("Standard OBD-II sensors") {
                     ForEach(filteredStandard) { sensor in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
+                                HStack(spacing: DCFSpacing.xs) {
                                     Text(sensor.name)
-                                        .font(.subheadline.weight(.medium))
+                                        .font(DCFTypography.body)
+                                        .foregroundStyle(palette.ink)
                                     if session.supportedStandardPIDs.contains(sensor.id) {
-                                        Image(systemName: "checkmark.seal.fill")
-                                            .font(.caption2)
-                                            .foregroundStyle(.green)
+                                        Image(systemName: "checkmark.seal")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(palette.success)
                                     }
                                 }
                                 Text("\(sensor.id) · \(sensor.category.rawValue)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(DCFTypography.label)
+                                    .foregroundStyle(palette.ink2)
                             }
                             Spacer()
                             Text("\(sensor.formatValue(publisher.snapshot.values[sensor.id], unitSystem: session.config.unitSystem)) \(sensor.displayUnit(session.config.unitSystem))")
-                                .font(.subheadline.weight(.semibold))
+                                .font(DCFTypography.body)
                                 .monospacedDigit()
+                                .foregroundStyle(palette.ink)
                             Button {
                                 addSensorToActivePage(sensor)
                             } label: {
-                                Image(systemName: "plus.circle.fill")
+                                Image(systemName: "plus.circle")
+                                    .font(.system(size: 18))
+                                    .frame(minWidth: DCFSpacing.touchTargetMin, minHeight: DCFSpacing.touchTargetMin)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Add \(sensor.name) to active dashboard page")
                         }
                     }
                 }
             }
-            .searchable(text: $searchText, prompt: "Search PIDs or formulas")
+            .scrollContentBackground(.hidden)
+            .background(palette.bg)
+            .searchable(text: $searchText, prompt: "Search sensors or formulas")
             .navigationTitle("Vehicle")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showAddCustomPID = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("New Custom PID")
+                        .accessibilityLabel("New custom sensor")
                 }
             }
             .sheet(isPresented: $showAddCustomPID) {
@@ -206,7 +214,7 @@ struct VehicleView: View {
                 .environmentObject(session)
             }
             .confirmationDialog("Clear all stored trouble codes (Mode 04)?", isPresented: $showClearDTCConfirm, titleVisibility: .visible) {
-                Button("Clear DTCs", role: .destructive) {
+                Button("Clear codes", role: .destructive) {
                     Task { await session.clearDTCs() }
                 }
             }
@@ -242,14 +250,14 @@ private struct CustomPIDEditorSheet: View {
         NavigationStack {
             Form {
                 Section("Identity") {
-                    TextField("Name", text: $name)
+                    TextField("Sensor name", text: $name)
                     TextField("Short label", text: $shortLabel)
                     TextField("Unit", text: $unit)
                 }
-                Section("Request & Formula") {
-                    TextField("CAN Header (e.g. 7E0)", text: $header)
+                Section("Request and formula") {
+                    TextField("CAN header (for example 7E0)", text: $header)
                         .textInputAutocapitalization(.characters)
-                    TextField("Command (e.g. 220101)", text: $command)
+                    TextField("Hex command (for example 220101)", text: $command)
                         .textInputAutocapitalization(.characters)
                     TextField("Formula", text: $formula)
                         .font(.system(.body, design: .monospaced))
@@ -258,22 +266,22 @@ private struct CustomPIDEditorSheet: View {
                 }
                 Section("Range") {
                     HStack {
-                        TextField("Min", text: $minValue).keyboardType(.decimalPad)
-                        TextField("Max", text: $maxValue).keyboardType(.decimalPad)
+                        TextField("Minimum", text: $minValue).keyboardType(.decimalPad)
+                        TextField("Maximum", text: $maxValue).keyboardType(.decimalPad)
                     }
                     Stepper("Decimals: \(decimals)", value: $decimals, in: 0...3)
                 }
                 Section {
-                    Button("Test Formula / Live ECU") {
+                    Button("Test formula") {
                         let draft = buildSensor()
                         Task { testFeedback = await session.testCustomPid(draft) }
                     }
                     if let testFeedback {
-                        Text(testFeedback).font(.caption).foregroundStyle(.orange)
+                        Text(testFeedback).font(.caption)
                     }
                 }
             }
-            .navigationTitle(existing == nil ? "New Custom PID" : "Edit Custom PID")
+            .navigationTitle(existing == nil ? "New custom sensor" : "Edit custom sensor")
             .onAppear {
                 if let e = existing {
                     name = e.name; shortLabel = e.shortLabel; header = e.header
@@ -294,7 +302,7 @@ private struct CustomPIDEditorSheet: View {
     private func buildSensor() -> OBDSensor {
         OBDSensor(
             id: existing?.id ?? "C:custom_\(UUID().uuidString.prefix(6))",
-            name: name.isEmpty ? "Custom PID" : name,
+            name: name.isEmpty ? "Custom sensor" : name,
             shortLabel: shortLabel.isEmpty ? String(name.prefix(10)) : shortLabel,
             command: command.replacingOccurrences(of: " ", with: "").uppercased(),
             header: header.replacingOccurrences(of: " ", with: "").uppercased(),
@@ -330,10 +338,10 @@ private struct AddAlertSheet: View {
                 }
                 TextField("High limit (metric base)", text: $highText).keyboardType(.decimalPad)
                 TextField("Low limit (metric base)", text: $lowText).keyboardType(.decimalPad)
-                Toggle("Haptic", isOn: $vibrate)
-                Toggle("Sound", isOn: $sound)
+                Toggle("Haptic alert", isOn: $vibrate)
+                Toggle("Audio tone", isOn: $sound)
             }
-            .navigationTitle("New Alert")
+            .navigationTitle("New alert rule")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {

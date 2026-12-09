@@ -12,7 +12,9 @@ struct AppCoordinatorView: View {
     @State private var selectedTab = 0
     @State private var flashPhase = false
 
-    private var theme: DriveTheme { session.config.theme.driveTheme }
+    private var palette: DCFPalette {
+        DCFPalette.palette(for: session.config.theme.appearanceMode)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,27 +23,29 @@ struct AppCoordinatorView: View {
             }
 
             TabView(selection: $selectedTab) {
-                DashboardView(publisher: publisher, replayController: replayController)
+                DashboardView(publisher: publisher, replayController: replayController, palette: palette)
                     .tabItem { Label("Dashboard", systemImage: "gauge.with.dots.needle.67percent") }
                     .tag(0)
 
-                TripsView(tripRepository: tripRepository, replayController: replayController)
+                TripsView(tripRepository: tripRepository, replayController: replayController, palette: palette)
                     .tabItem { Label("Trips", systemImage: "waveform.path.ecg") }
                     .tag(1)
 
-                VehicleView(publisher: publisher)
-                    .tabItem { Label("Vehicle", systemImage: "car.side.fill") }
+                VehicleView(publisher: publisher, palette: palette)
+                    .tabItem { Label("Vehicle", systemImage: "car.side") }
                     .tag(2)
 
-                SettingsView(tripRepository: tripRepository, metricKitObserver: metricKitObserver)
-                    .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                SettingsView(tripRepository: tripRepository, metricKitObserver: metricKitObserver, palette: palette)
+                    .tabItem { Label("Settings", systemImage: "gearshape") }
                     .tag(3)
             }
-            .tint(theme.primaryAccent)
+            .tint(palette.accent)
         }
+        .background(palette.bg.ignoresSafeArea())
+        .preferredColorScheme(session.config.theme.appearanceMode.colorScheme)
         .environmentObject(session)
         .sheet(isPresented: $session.isShowingConnectionSheet) {
-            ConnectionSheetView(bleManager: bleManager, tripRepository: tripRepository)
+            ConnectionSheetView(bleManager: bleManager, tripRepository: tripRepository, palette: palette)
                 .environmentObject(session)
         }
         .task {
@@ -68,23 +72,22 @@ struct AppCoordinatorView: View {
     private var shiftLightBar: some View {
         let ledCount = 16
         let activeCount = Int((session.shiftBarProgress * Double(ledCount)).rounded(.up))
-        return HStack(spacing: 4) {
+        return HStack(spacing: DCFSpacing.xxs) {
             ForEach(0..<ledCount, id: \.self) { i in
                 let isLit = session.isAtShiftPoint ? flashPhase : (i < activeCount)
                 let color: Color = {
-                    if i < 6 { return .green }
-                    if i < 11 { return theme.primaryAccent }
-                    if i < 14 { return .orange }
-                    return theme.secondaryAccent
+                    if i < 8 { return palette.success }
+                    if i < 13 { return palette.warning }
+                    return palette.danger
                 }()
                 Capsule()
-                    .fill(isLit ? color : Color.primary.opacity(0.08))
-                    .frame(height: 5)
+                    .fill(isLit ? color : palette.line)
+                    .frame(height: 4)
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 5)
-        .background(PulseSurface.groupedBackground)
+        .padding(.horizontal, DCFSpacing.outerMargin)
+        .padding(.vertical, DCFSpacing.xs)
+        .background(palette.bg)
         .accessibilityHidden(true)
     }
 

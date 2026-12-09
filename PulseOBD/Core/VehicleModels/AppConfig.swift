@@ -50,33 +50,8 @@ struct DashboardPage: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-enum DriveTheme: String, Codable, CaseIterable, Identifiable, Sendable {
-    case system = "Native iOS"
-    case nPerformance = "N Performance"
-    case amber = "Amber Sport"
-
-    var id: String { rawValue }
-
-    var primaryAccent: Color {
-        switch self {
-        case .system: return Color.accentColor
-        case .nPerformance: return Color(red: 0.00, green: 0.68, blue: 0.94)
-        case .amber: return Color.orange
-        }
-    }
-
-    var secondaryAccent: Color {
-        switch self {
-        case .system: return Color.red
-        case .nPerformance: return Color(red: 0.91, green: 0.14, blue: 0.16)
-        case .amber: return Color.red
-        }
-    }
-}
-
 struct ThemePrefs: Codable, Equatable, Sendable {
-    var driveTheme: DriveTheme = .nPerformance
-    var nBranding: Bool = true
+    var appearanceMode: DCFAppearanceMode = .opsDark
     var shiftLight: Bool = true
     var shiftFlash: Bool = true
     var shiftRpm: Double = 6500

@@ -5,6 +5,8 @@ import UIKit
 struct Car3DView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
+    let palette: DCFPalette
+
     @State private var scene: SCNScene?
     @State private var loadError: String?
     @State private var manualStatus = CarStatus()
@@ -16,49 +18,57 @@ struct Car3DView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
+            VStack(spacing: DCFSpacing.sm) {
                 ZStack(alignment: .bottomLeading) {
                     if let scene {
                         ElantraSceneView(scene: scene, carStatus: effectiveStatus)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: DCFRadius.md, style: .continuous))
                     } else if let loadError {
-                        ContentUnavailableFallback(message: loadError)
+                        DCFWarningCard(
+                            isCritical: false,
+                            cause: "Car model failed to load",
+                            impact: loadError,
+                            actionTitle: nil,
+                            palette: palette
+                        )
                     } else {
-                        ProgressView("Loading 2024 Elantra N…")
+                        ProgressView("Loading 2024 Elantra N")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
 
-                    HStack(spacing: 8) {
-                        overlayPill("RPM", formatValue("01:0C"), .cyan)
-                        overlayPill("BOOST", formatWithUnit("derived:boost"), .red)
-                        overlayPill("OIL", formatWithUnit("C:n_oil"), .orange)
+                    // D-02: Glass allowed on one hero overlay frame
+                    HStack(spacing: DCFSpacing.xs) {
+                        overlayMetric("Rpm", formatValue("01:0C"))
+                        overlayMetric("Boost", formatWithUnit("derived:boost"))
+                        overlayMetric("Oil", formatWithUnit("C:n_oil"))
                     }
-                    .padding(12)
+                    .padding(DCFSpacing.sm)
                 }
                 .frame(minHeight: 280)
-                .padding(.horizontal)
+                .padding(.horizontal, DCFSpacing.outerMargin)
 
-                Toggle("Drive lamps & brakes from live telemetry", isOn: $useLiveCarStatus)
-                    .padding(.horizontal)
+                Toggle("Drive lamps and brakes from telemetry", isOn: $useLiveCarStatus)
+                    .font(DCFTypography.body)
+                    .padding(.horizontal, DCFSpacing.outerMargin)
 
                 if !useLiveCarStatus {
                     List {
-                        Section("Panels & Lighting Preview") {
-                            Toggle("Front Left Door", isOn: $manualStatus.doorFL)
-                            Toggle("Front Right Door", isOn: $manualStatus.doorFR)
+                        Section("Panels and lighting") {
+                            Toggle("Front left door", isOn: $manualStatus.doorFL)
+                            Toggle("Front right door", isOn: $manualStatus.doorFR)
                             Toggle("Hood", isOn: $manualStatus.hood)
-                            Toggle("Trunk / Boot", isOn: $manualStatus.trunk)
+                            Toggle("Trunk", isOn: $manualStatus.trunk)
                             Toggle("Headlamps", isOn: $manualStatus.lowBeam)
-                            Toggle("Brake Lights", isOn: $manualStatus.brake)
-                            Toggle("Handbrake Ring", isOn: $manualStatus.handbrake)
+                            Toggle("Brake lights", isOn: $manualStatus.brake)
+                            Toggle("Handbrake ring", isOn: $manualStatus.handbrake)
                         }
                     }
                 } else {
                     Spacer()
                 }
             }
-            .background(PulseSurface.groupedBackground)
-            .navigationTitle("3D Elantra N")
+            .background(palette.bg)
+            .navigationTitle("Elantra N")
             .navigationBarTitleDisplayMode(.inline)
             .task {
                 if scene == nil && loadError == nil {
@@ -68,18 +78,23 @@ struct Car3DView: View {
         }
     }
 
-    private func overlayPill(_ title: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+    private func overlayMetric(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(color)
+                .font(DCFTypography.label)
+                .foregroundStyle(palette.ink2)
             Text(value)
-                .font(.subheadline.weight(.bold))
+                .font(DCFTypography.cardTitle)
                 .monospacedDigit()
+                .foregroundStyle(palette.ink)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, DCFSpacing.sm)
+        .padding(.vertical, DCFSpacing.xs)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous)
+                .stroke(palette.glassEdge, lineWidth: DCFRadius.borderWidth)
+        )
     }
 
     private func formatValue(_ id: String) -> String {
@@ -104,7 +119,7 @@ struct Car3DView: View {
     }
 
     private func setupStudioLighting(on scene: SCNScene) {
-        scene.background.contents = UIColor.secondarySystemBackground
+        scene.background.contents = UIColor(palette.surface)
         let keyLight = SCNNode()
         keyLight.light = SCNLight()
         keyLight.light?.type = .directional
@@ -116,7 +131,7 @@ struct Car3DView: View {
         rimLight.light = SCNLight()
         rimLight.light?.type = .directional
         rimLight.light?.intensity = 850
-        rimLight.light?.color = UIColor(red: 0.75, green: 0.9, blue: 1.0, alpha: 1.0)
+        rimLight.light?.color = UIColor(red: 0.78, green: 0.88, blue: 1.0, alpha: 1.0)
         rimLight.eulerAngles = SCNVector3(-Float.pi / 5, -Float.pi * 0.75, 0)
         scene.rootNode.addChildNode(rimLight)
 
@@ -132,23 +147,6 @@ struct Car3DView: View {
         cam.position = SCNVector3(3.4, 1.45, 4.1)
         cam.look(at: SCNVector3(0, 0.45, 0))
         scene.rootNode.addChildNode(cam)
-    }
-}
-
-private struct ContentUnavailableFallback: View {
-    let message: String
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "car.fill")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PulseSurface.cardBackground, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
