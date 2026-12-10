@@ -147,12 +147,12 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(drawerImg, label: "Drawer overlay")
     }
 
-    func testLiveToolsAndTripsSnapshots() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapTools_\(UUID().uuidString)", isDirectory: true)
+    func testDrawerAndLiveToolsSnapshots() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapLive_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        let (session, publisher, repo, replay, _, _, manifest) = try await makeSeededSession(tmpDir: tmp)
+        let (session, publisher, _, _, _, _, _) = try await makeSeededSession(tmpDir: tmp)
         let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 4. Live Data Sensor Browser
@@ -178,6 +178,15 @@ final class VisualSnapshotTests: XCTestCase {
             name: "05_livegraphs_dark_eco"
         )
         assertNonBlank(liveGraphsImg, label: "Live graphs view")
+    }
+
+    func testAlertsCustomPidsAndTripsSnapshots() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapTools_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let (session, _, repo, replay, _, _, manifest) = try await makeSeededSession(tmpDir: tmp)
+        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 6. Alerts
         let alertsImg = await renderSnapshot(
@@ -304,6 +313,7 @@ final class VisualSnapshotTests: XCTestCase {
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
 
+        NSLog("[Snapshot] capturing %@", name)
         try? await Task.sleep(nanoseconds: settleNs)
         host.view.layoutIfNeeded()
 
@@ -317,6 +327,8 @@ final class VisualSnapshotTests: XCTestCase {
         }
 
         window.isHidden = true
+        window.rootViewController = nil
+        NSLog("[Snapshot] captured %@", name)
 
         if let png = image.pngData() {
             let fileURL = snapshotOutputDir.appendingPathComponent("\(name).png")

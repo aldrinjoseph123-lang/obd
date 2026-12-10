@@ -6,9 +6,10 @@ struct PulseModeBackdrop: View {
     let mode: PulseDriveMode
     let isDark: Bool
     var elantraNBranding: Bool = true
+    var ignoresSafeArea: Bool = true
 
     var body: some View {
-        ZStack {
+        let base = ZStack {
             baseGradient
             Canvas { ctx, size in
                 switch mode {
@@ -23,7 +24,11 @@ struct PulseModeBackdrop: View {
                 }
             }
         }
-        .ignoresSafeArea()
+        if ignoresSafeArea {
+            base.ignoresSafeArea()
+        } else {
+            base
+        }
     }
 
     private var baseGradient: some View {
@@ -261,7 +266,7 @@ struct PulseModeArtworkThumbnail: View {
 
     var body: some View {
         ZStack {
-            PulseModeBackdrop(mode: mode, isDark: isDark, elantraNBranding: elantraNBranding)
+            PulseModeBackdrop(mode: mode, isDark: isDark, elantraNBranding: elantraNBranding, ignoresSafeArea: false)
                 .allowsHitTesting(false)
         }
         .clipped()

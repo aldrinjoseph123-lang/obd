@@ -16,6 +16,7 @@ struct Car3DView: View {
 
     @State private var renderMode: RenderMode = .model3D
     @State private var scene: SCNScene?
+    @State private var backingSnapshot: UIImage?
     @State private var loadError: String?
 
     private var isLive: Bool { session.lifecycleState.isLiveOrSimulated }
@@ -94,11 +95,27 @@ struct Car3DView: View {
                     }
 
                     if let scene {
-                        ElantraSceneView(
-                            scene: scene,
-                            carStatus: status,
-                            isPhotoAngle: renderMode == .photo
-                        )
+                        ZStack {
+                            if let backingSnapshot {
+                                Image(uiImage: backingSnapshot)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .opacity(renderMode == .photo ? 1.0 : 0.001)
+                            }
+
+                            if renderMode == .model3D {
+                                ElantraSceneView(
+                                    scene: scene,
+                                    carStatus: status,
+                                    isPhotoAngle: false,
+                                    onSnapshotCaptured: { img in
+                                        if backingSnapshot == nil {
+                                            backingSnapshot = img
+                                        }
+                                    }
+                                )
+                            }
+                        }
                         .frame(height: 270)
                     } else if let loadError {
                         DCFWarningCard(
@@ -222,6 +239,18 @@ struct Car3DView: View {
                 }.value
                 setupStudioLighting(on: loaded)
                 self.scene = loaded
+                let renderer = SCNRenderer(device: nil, options: nil)
+                renderer.scene = loaded
+                renderer.autoenablesDefaultLighting = false
+                if let cam = loaded.rootNode.childNode(withName: "studioCam", recursively: false) {
+                    cam.position = SCNVector3(3.1, 1.15, 3.6)
+                    cam.look(at: SCNVector3(0, 0.42, 0))
+                    renderer.pointOfView = cam
+                }
+                let snap = await MainActor.run {
+                    renderer.snapshot(atTime: 0, with: CGSize(width: 720, height: 500), antialiasingMode: .multisampling4X)
+                }
+                self.backingSnapshot = snap
             } catch {
                 self.loadError = error.localizedDescription
             }
@@ -287,9 +316,10 @@ private struct ElantraSceneView: UIViewRepresentable {
     let scene: SCNScene
     let carStatus: CarStatus
     let isPhotoAngle: Bool
+    var onSnapshotCaptured: ((UIImage) -> Void)? = nil
 
     func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = SCNView(frame: CGRect(x: 0, y: 0, width: 393, height: 270))
         view.scene = scene
         view.backgroundColor = .clear
         view.isOpaque = false
@@ -301,6 +331,9 @@ private struct ElantraSceneView: UIViewRepresentable {
         view.defaultCameraController.minimumVerticalAngle = 4
         applyCamera(isPhoto: isPhotoAngle, to: scene, view: view)
         applyStatus(carStatus, to: scene)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            onSnapshotCaptured?(view.snapshot())
+        }
         return view
     }
 
