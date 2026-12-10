@@ -2,12 +2,44 @@ import SwiftUI
 import UIKit
 
 enum DCFAppearanceMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case system = "System"
     case opsDark = "Ops Dark"
     case calmLight = "Calm Light"
 
     var id: String { rawValue }
-    var colorScheme: ColorScheme { self == .opsDark ? .dark : .light }
-    var displayName: String { self == .opsDark ? "Night" : "Day" }
+
+    var colorScheme: ColorScheme {
+        switch self {
+        case .opsDark: return .dark
+        case .calmLight: return .light
+        case .system:
+            return UITraitCollection.current.userInterfaceStyle == .dark ? .dark : .light
+        }
+    }
+
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .opsDark: return .dark
+        case .calmLight: return .light
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .opsDark: return "Night"
+        case .calmLight: return "Day"
+        case .system: return "System"
+        }
+    }
+
+    var settingsLabel: String {
+        switch self {
+        case .system: return "System"
+        case .opsDark: return "Dark"
+        case .calmLight: return "Light"
+        }
+    }
 }
 
 enum AldrinSignal: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -57,6 +89,8 @@ enum AldrinSignal: String, Codable, CaseIterable, Identifiable, Sendable {
 
 struct DCFPalette: Sendable {
     let isDark: Bool
+    let driveMode: PulseDriveMode
+    let glassBlur: Bool
     let bg: Color
     let bgRaised: Color
     let surface: Color
@@ -90,44 +124,107 @@ struct DCFPalette: Sendable {
     static func palette(
         for mode: DCFAppearanceMode,
         signalChoice: AldrinSignal = .lime,
+        driveMode: PulseDriveMode = .eco,
+        glassBlur: Bool = true,
+        systemColorScheme: ColorScheme? = nil,
         themeFile: DCFThemeDocument = .loaded
     ) -> DCFPalette {
-        let isDark = (mode == .opsDark)
+        let isDark: Bool
+        switch mode {
+        case .opsDark: isDark = true
+        case .calmLight: isDark = false
+        case .system:
+            if let cs = systemColorScheme {
+                isDark = (cs == .dark)
+            } else {
+                isDark = UITraitCollection.current.userInterfaceStyle == .dark
+            }
+        }
         let ramp = isDark ? themeFile.color.opsDark : themeFile.color.calmLight
         let resolvedSig = signalChoice.resolved(isDark: isDark)
 
-        let actionColor = Color(dcfString: ramp.action)
-        let onActionColor = Color(dcfString: ramp.onAction)
+        let modeTintBg: Color
+        let modeCardSurface: Color
+        let modeGlassFill: Color
+        let modeEdge: Color
+        switch (driveMode, isDark) {
+        case (.eco, true):
+            modeTintBg = Color(dcfString: "#08100f")
+            modeCardSurface = Color(dcfString: "#111a19")
+            modeGlassFill = Color.white.opacity(0.055)
+            modeEdge = Color.white.opacity(0.11)
+        case (.eco, false):
+            modeTintBg = Color(dcfString: "#e5eeec")
+            modeCardSurface = Color(dcfString: "#f2f6f5")
+            modeGlassFill = Color.white.opacity(0.68)
+            modeEdge = Color.black.opacity(0.08)
+        case (.normal, true):
+            modeTintBg = Color(dcfString: "#0b0d11")
+            modeCardSurface = Color(dcfString: "#15171c")
+            modeGlassFill = Color.white.opacity(0.055)
+            modeEdge = Color.white.opacity(0.11)
+        case (.normal, false):
+            modeTintBg = Color(dcfString: "#e9ecee")
+            modeCardSurface = Color(dcfString: "#f6f7f8")
+            modeGlassFill = Color.white.opacity(0.72)
+            modeEdge = Color.black.opacity(0.08)
+        case (.sport, true):
+            modeTintBg = Color(dcfString: "#100c09")
+            modeCardSurface = Color(dcfString: "#1a1410")
+            modeGlassFill = Color.white.opacity(0.055)
+            modeEdge = Color(dcfString: "#f97316").opacity(0.18)
+        case (.sport, false):
+            modeTintBg = Color(dcfString: "#f3ebe4")
+            modeCardSurface = Color(dcfString: "#fbf6f2")
+            modeGlassFill = Color.white.opacity(0.72)
+            modeEdge = Color.black.opacity(0.08)
+        case (.n, true):
+            modeTintBg = Color(dcfString: "#080e16")
+            modeCardSurface = Color(dcfString: "#101822")
+            modeGlassFill = Color.white.opacity(0.06)
+            modeEdge = Color(dcfString: "#38bdf8").opacity(0.24)
+        case (.n, false):
+            modeTintBg = Color(dcfString: "#e5ecf4")
+            modeCardSurface = Color(dcfString: "#f4f7fb")
+            modeGlassFill = Color.white.opacity(0.74)
+            modeEdge = Color(dcfString: "#1d6fe8").opacity(0.18)
+        }
+
+        let actionColor = isDark ? Color.white : Color(dcfString: "#111214")
+        let onActionColor = isDark ? Color(dcfString: "#0b0b0c") : Color.white
         let dangerColor = Color(dcfString: ramp.danger)
+        let modeDot = driveMode.dotColor(isDark: isDark)
 
         return DCFPalette(
             isDark: isDark,
-            bg: Color(dcfString: ramp.bg),
-            bgRaised: Color(dcfString: ramp.bgRaised),
-            surface: Color(dcfString: ramp.surface),
-            surface2: Color(dcfString: ramp.surface2),
+            driveMode: driveMode,
+            glassBlur: glassBlur,
+            bg: modeTintBg,
+            bgRaised: isDark ? Color(dcfString: "#0d1112") : Color(dcfString: "#ffffff"),
+            surface: modeCardSurface,
+            surface2: isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
             line: Color(dcfString: ramp.line),
             ink: Color(dcfString: ramp.ink),
             ink2: Color(dcfString: ramp.ink2),
             ink3: Color(dcfString: ramp.ink3),
             action: actionColor,
             onAction: onActionColor,
-            signal: resolvedSig.signal,
+            signal: modeDot,
             signal2: resolvedSig.partner,
-            signalMark: resolvedSig.mark,
-            signalTint: resolvedSig.tint,
+            signalMark: modeDot,
+            signalTint: modeDot.opacity(isDark ? 0.18 : 0.16),
             onSignal: Color(dcfString: "#0b0b0c"),
-            accent: resolvedSig.mark,
+            accent: modeDot,
             onAccent: Color(dcfString: "#0b0b0c"),
             success: Color(dcfString: ramp.success),
             warning: Color(dcfString: ramp.warning),
             danger: dangerColor,
-            dangerTint: dangerColor.opacity(isDark ? 0.14 : 0.08),
+            dangerTint: dangerColor.opacity(isDark ? 0.16 : 0.10),
             info: Color(dcfString: ramp.info),
-            glassFill: Color(dcfString: ramp.glassFill),
+            glassFill: modeGlassFill,
             glassWell: Color(dcfString: ramp.glassWell),
-            glassSmoke: Color(dcfString: ramp.glassSmoke),
-            glassEdge: Color(dcfString: ramp.glassEdge),
+            glassSmoke: isDark ? Color.black.opacity(0.45) : Color.white.opacity(0.70),
+            glassEdge: modeEdge,
             sceneLine: Color(dcfString: ramp.sceneLine),
             sceneDim: Color(dcfString: ramp.sceneDim),
             scrim: Color(dcfString: ramp.scrim)

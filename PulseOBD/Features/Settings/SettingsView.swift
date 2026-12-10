@@ -11,8 +11,24 @@ struct SettingsView: View {
     @State private var syncStatusMessage: String?
     @State private var showRestorePagesConfirm = false
     @State private var showResetAllConfirm = false
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let twoCols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+    private var detailedUnits: DetailedUnitPrefs {
+        session.config.activeUnits
+    }
+
+    private func setUnit(_ keyPath: WritableKeyPath<DetailedUnitPrefs, String>, _ val: String) {
+        var next = session.config.activeUnits
+        next[keyPath: keyPath] = val
+        session.config.detailedUnits = next
+        if next.temperature == "°F" || next.speed == "mph" {
+            session.config.unitSystem = .us
+        } else {
+            session.config.unitSystem = .metric
+        }
+    }
 
     private var localOnlyBinding: Binding<Bool> {
         Binding(
@@ -29,162 +45,322 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DCFSpacing.md) {
-                    AldrinHeaderBand(
-                        lightLead: "System",
-                        heavyFocus: "settings",
-                        contextDim: "\(session.config.theme.appearanceMode.displayName) theme,",
-                        contextBright: "\(session.config.theme.activeSignal.rawValue) signal",
-                        palette: palette
-                    )
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                sectionCaption("UNITS")
+                unitsSectionCard
 
-                    appearanceAndSignalTray
+                sectionCaption("DRIVE MODE")
+                driveModeGrid
 
-                    connectionAndAdapterPlate
+                sectionCaption("DISPLAY")
+                displaySectionCard
 
-                    shiftAndUnitsPlate
+                sectionCaption("ADAPTER & TELEMETRY")
+                adapterSectionCard
 
-                    storageAndSyncTray
+                sectionCaption("STORAGE, SYNC & BACKUP")
+                storageAndBackupCard
 
-                    diagnosticsAndBackupPlate
-
-                    attributionsPlate
-
-                    Color.clear
-                        .frame(height: DCFSpacing.dockClearance)
-                }
-                .padding(.horizontal, DCFSpacing.outerMargin)
-                .padding(.top, DCFSpacing.sm)
+                Color.clear.frame(height: 24)
             }
-            .background(palette.bg.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .confirmationDialog("Restore default dashboard pages?", isPresented: $showRestorePagesConfirm, titleVisibility: .visible) {
-                Button("Restore pages") { session.restoreDefaultPages() }
-            }
-            .confirmationDialog("Reset all settings and dashboards to defaults?", isPresented: $showResetAllConfirm, titleVisibility: .visible) {
-                Button("Reset settings", role: .destructive) { session.restoreAllDefaults() }
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+        }
+        .confirmationDialog("Restore default dashboard pages?", isPresented: $showRestorePagesConfirm, titleVisibility: .visible) {
+            Button("Restore pages") { session.restoreDefaultPages() }
+        }
+        .confirmationDialog("Reset all settings and dashboards to defaults?", isPresented: $showResetAllConfirm, titleVisibility: .visible) {
+            Button("Reset settings", role: .destructive) { session.restoreAllDefaults() }
         }
     }
 
-    // MARK: - Theme & Signal Selector (`Night / Day` + 6 Signals)
+    private func sectionCaption(_ text: String) -> some View {
+        Text(text)
+            .font(DCFTypography.urbanist(11, weight: .medium))
+            .tracking(1.4)
+            .foregroundStyle(palette.ink3)
+            .padding(.top, 4)
+    }
 
-    private var appearanceAndSignalTray: some View {
-        AldrinTray(palette: palette) {
-            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-                VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                    Text("Theme")
-                        .font(DCFTypography.cardTitle)
-                        .foregroundStyle(palette.ink)
+    // MARK: - 1. Units (`11-settings-top.png`)
 
-                    HStack(spacing: DCFSpacing.xs) {
-                        themeCardButton(mode: .opsDark, ground: Color(dcfString: "#000000"), plate: Color(dcfString: "#141416"), titleInk: Color(dcfString: "#f4f4f2"))
-                        themeCardButton(mode: .calmLight, ground: Color(dcfString: "#e7e8ea"), plate: Color(dcfString: "#ffffff"), titleInk: Color(dcfString: "#0b0b0c"))
+    private var unitsSectionCard: some View {
+        PulseGlassCard(palette: palette, cornerRadius: 20, padding: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    presetPill("All metric", active: session.config.unitSystem == .metric) {
+                        session.config.unitSystem = .metric
+                        session.config.detailedUnits = .allMetric
+                    }
+                    presetPill("All US", active: session.config.unitSystem == .us) {
+                        session.config.unitSystem = .us
+                        session.config.detailedUnits = .allUS
                     }
                 }
-            }
 
-            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-                VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                    HStack {
-                        Text("Signal")
-                            .font(DCFTypography.cardTitle)
-                            .foregroundStyle(palette.ink)
-                        Spacer()
-                        Text(session.config.theme.activeSignal.rawValue)
-                            .font(DCFTypography.label)
-                            .foregroundStyle(palette.ink2)
-                    }
-
-                    HStack(spacing: DCFSpacing.sm) {
-                        ForEach(AldrinSignal.allCases) { sig in
-                            let isSelected = session.config.theme.activeSignal == sig
-                            let swatchColor = sig.resolved(isDark: palette.isDark).signal
-                            Button {
-                                AldrinHaptics.select()
-                                withAnimation(DCFMotion.fast(reduceMotion: reduceMotion)) {
-                                    session.config.theme.signal = sig
-                                }
-                            } label: {
-                                ZStack {
-                                    Circle()
-                                        .fill(swatchColor)
-                                        .frame(width: 34, height: 34)
-                                    if isSelected {
-                                        Circle()
-                                            .stroke(palette.ink, lineWidth: 2)
-                                            .frame(width: 42, height: 42)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: DCFSpacing.touchTargetMin)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(sig.rawValue) signal")
-                        }
-                    }
+                unitGroup("Temperature", options: ["°C", "°F"], selected: detailedUnits.temperature) {
+                    setUnit(\.temperature, $0)
+                }
+                unitDivider
+                unitGroup("Speed & distance", options: ["km/h", "mph"], selected: detailedUnits.speed) {
+                    setUnit(\.speed, $0)
+                }
+                unitDivider
+                unitGroup("Boost", options: ["bar", "psi", "kPa"], selected: detailedUnits.boost) {
+                    setUnit(\.boost, $0)
+                }
+                unitDivider
+                unitGroup("Other pressures", options: ["kPa", "bar", "psi"], selected: detailedUnits.otherPressures) {
+                    setUnit(\.otherPressures, $0)
+                }
+                unitDivider
+                unitGroup("Fuel economy", options: ["L/100km", "km/L", "mpg (US)", "mpg (UK)"], selected: detailedUnits.fuelEconomy) {
+                    setUnit(\.fuelEconomy, $0)
+                }
+                unitDivider
+                unitGroup("Fuel volume", options: ["Litres", "US gallons"], selected: detailedUnits.fuelVolume) {
+                    setUnit(\.fuelVolume, $0)
+                }
+                unitDivider
+                unitGroup("Air flow", options: ["g/s", "lb/min"], selected: detailedUnits.airFlow) {
+                    setUnit(\.airFlow, $0)
+                }
+                unitDivider
+                unitGroup("Torque", options: ["N·m", "lb·ft"], selected: detailedUnits.torque) {
+                    setUnit(\.torque, $0)
+                }
+                unitDivider
+                unitGroup("Power", options: ["hp", "kW", "PS"], selected: detailedUnits.power) {
+                    setUnit(\.power, $0)
                 }
             }
         }
     }
 
-    private func themeCardButton(mode: DCFAppearanceMode, ground: Color, plate: Color, titleInk: Color) -> some View {
-        let isSelected = session.config.theme.appearanceMode == mode
-        return Button {
-            AldrinHaptics.select()
-            withAnimation(DCFMotion.base(reduceMotion: reduceMotion)) {
-                session.config.theme.appearanceMode = mode
-            }
+    private func presetPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            AldrinHaptics.tap()
+            action()
         } label: {
-            VStack(alignment: .leading, spacing: DCFSpacing.xs) {
-                RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous)
-                    .fill(ground)
-                    .frame(height: 52)
-                    .overlay(alignment: .bottomTrailing) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(plate)
-                            .frame(width: 58, height: 28)
-                            .overlay(alignment: .topLeading) {
-                                Circle()
-                                    .fill(session.config.theme.activeSignal.resolved(isDark: mode == .opsDark).signal)
-                                    .frame(width: 6, height: 6)
-                                    .padding(6)
-                            }
-                            .padding(6)
-                    }
-
-                HStack {
-                    Text(mode.displayName)
-                        .font(DCFTypography.cardTitle)
-                        .foregroundStyle(palette.ink)
-                    Spacer()
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(palette.ink)
-                    }
-                }
-            }
-            .padding(DCFSpacing.sm)
-            .frame(maxWidth: .infinity)
-            .background(palette.surface2, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous)
-                    .stroke(isSelected ? palette.ink : .clear, lineWidth: 1.5)
-            )
+            Text(title)
+                .font(DCFTypography.urbanist(14, weight: .medium))
+                .foregroundStyle(palette.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(Capsule().fill(active ? palette.surface2 : Color.clear))
+                .overlay(Capsule().stroke(active ? palette.ink : palette.glassEdge, lineWidth: active ? 1.2 : 0.9))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Adapter & Shift Plates
+    private func unitGroup(_ title: String, options: [String], selected: String, onSelect: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(DCFTypography.urbanist(14, weight: .regular))
+                .foregroundStyle(palette.ink)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(options, id: \.self) { opt in
+                        let active = selected == opt
+                        Button {
+                            AldrinHaptics.select()
+                            onSelect(opt)
+                        } label: {
+                            Text(opt)
+                                .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
+                                .foregroundStyle(active ? palette.onAction : palette.ink2)
+                                .padding(.horizontal, 14)
+                                .frame(height: 34)
+                                .background(Capsule().fill(active ? palette.action : palette.surface2))
+                                .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.8))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
 
-    private var connectionAndAdapterPlate: some View {
-        AldrinPlate(palette: palette) {
-            VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                Text("Adapter and lifecycle")
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(palette.ink)
+    private var unitDivider: some View {
+        Rectangle().fill(palette.line).frame(height: 1)
+    }
 
+    // MARK: - 2. Drive Mode Grid (`11-settings-drivemode-display.png`)
+
+    private var driveModeGrid: some View {
+        LazyVGrid(columns: twoCols, spacing: 12) {
+            ForEach(PulseDriveMode.allCases) { mode in
+                let isSelected = session.config.theme.activeDriveMode == mode
+                let titleColor: Color = palette.isDark ? .white : Color(dcfString: "#111214")
+                Button {
+                    AldrinHaptics.select()
+                    withAnimation(DCFMotion.base(reduceMotion: reduceMotion)) {
+                        session.config.theme.driveMode = mode
+                        session.config.theme.signal = mode.defaultSignal
+                    }
+                } label: {
+                    ZStack(alignment: .bottomLeading) {
+                        PulseModeArtworkThumbnail(
+                            mode: mode,
+                            isDark: palette.isDark,
+                            elantraNBranding: session.config.theme.isElantraNBrandingEnabled
+                        )
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Spacer()
+                                if isSelected {
+                                    Circle()
+                                        .fill(palette.isDark ? mode.dotColor(isDark: true) : Color(dcfString: "#111214"))
+                                        .frame(width: 9, height: 9)
+                                }
+                            }
+                            Spacer()
+                            if mode == .n && session.config.theme.isElantraNBrandingEnabled {
+                                PulseNMonogram(accentColor: mode.dotColor(isDark: palette.isDark), isDark: palette.isDark)
+                            } else {
+                                Text(mode.rawValue)
+                                    .font(DCFTypography.urbanist(13, weight: .semibold))
+                                    .tracking(1.6)
+                                    .foregroundStyle(titleColor)
+                            }
+                            Text(mode.subtitle)
+                                .font(DCFTypography.urbanist(11, weight: .regular))
+                                .foregroundStyle(titleColor.opacity(0.76))
+                                .lineLimit(1)
+                        }
+                        .padding(12)
+                    }
+                    .frame(height: 108)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(isSelected ? palette.ink : palette.glassEdge, lineWidth: isSelected ? 1.6 : 0.8)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - 3. Display Section (`11-settings-drivemode-display.png`)
+
+    private var displaySectionCard: some View {
+        PulseGlassCard(palette: palette, cornerRadius: 20, padding: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Appearance")
+                        .font(DCFTypography.urbanist(15, weight: .regular))
+                        .foregroundStyle(palette.ink)
+                    HStack(spacing: 8) {
+                        ForEach(DCFAppearanceMode.allCases) { mode in
+                            let active = session.config.theme.appearanceMode == mode
+                            Button {
+                                AldrinHaptics.select()
+                                withAnimation(DCFMotion.base(reduceMotion: reduceMotion)) {
+                                    session.config.theme.appearanceMode = mode
+                                }
+                            } label: {
+                                Text(mode.settingsLabel)
+                                    .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
+                                    .foregroundStyle(active ? palette.onAction : palette.ink2)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 36)
+                                    .background(Capsule().fill(active ? palette.action : palette.surface2))
+                                    .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.8))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                unitDivider
+
+                Toggle(isOn: Binding(
+                    get: { session.config.theme.isElantraNBrandingEnabled },
+                    set: { session.config.theme.elantraNBranding = $0 }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Elantra N branding")
+                            .font(DCFTypography.urbanist(15, weight: .regular))
+                            .foregroundStyle(palette.ink)
+                        Text("N palette, N monogram and the blue/red livery stripe. The track mode is called N")
+                            .font(DCFTypography.urbanist(12, weight: .regular))
+                            .foregroundStyle(palette.ink3)
+                    }
+                }
+                .tint(palette.action)
+
+                unitDivider
+
+                Toggle(isOn: Binding(
+                    get: { session.config.theme.isGlassBlurEnabled },
+                    set: { session.config.theme.glassBlur = $0 }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Glass blur")
+                            .font(DCFTypography.urbanist(15, weight: .regular))
+                            .foregroundStyle(palette.ink)
+                        Text("Frosted panels over the mode artwork. Turn off to save battery")
+                            .font(DCFTypography.urbanist(12, weight: .regular))
+                            .foregroundStyle(palette.ink3)
+                    }
+                }
+                .tint(palette.action)
+
+                unitDivider
+
+                Toggle(isOn: Binding(
+                    get: { session.config.theme.shouldOpenInDriveView },
+                    set: { session.config.theme.openInDriveView = $0 }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open in drive view")
+                            .font(DCFTypography.urbanist(15, weight: .regular))
+                            .foregroundStyle(palette.ink)
+                        Text("Start full screen on the dashboard, ready to use as a second display")
+                            .font(DCFTypography.urbanist(12, weight: .regular))
+                            .foregroundStyle(palette.ink3)
+                    }
+                }
+                .tint(palette.action)
+
+                unitDivider
+
+                Toggle("Shift light bar", isOn: $session.config.theme.shiftLight)
+                    .font(DCFTypography.appBody)
+                    .tint(palette.action)
+                Toggle("Flash at shift point", isOn: $session.config.theme.shiftFlash)
+                    .font(DCFTypography.appBody)
+                    .tint(palette.action)
+                HStack {
+                    Text("Shift RPM")
+                        .font(DCFTypography.appBody)
+                        .foregroundStyle(palette.ink2)
+                    Spacer()
+                    Text("\(Int(session.config.theme.shiftRpm)) rpm")
+                        .font(DCFTypography.rowNumeral)
+                        .monospacedDigit()
+                        .foregroundStyle(palette.ink)
+                }
+                Slider(value: $session.config.theme.shiftRpm, in: 4500...7200, step: 100)
+                    .tint(palette.action)
+                Toggle("Smooth 120 Hz interpolation", isOn: $session.config.theme.smoothGauges)
+                    .font(DCFTypography.appBody)
+                    .tint(palette.action)
+                Toggle("Keep screen awake while connected", isOn: $session.config.theme.keepScreenOn)
+                    .font(DCFTypography.appBody)
+                    .tint(palette.action)
+            }
+        }
+    }
+
+    // MARK: - 4. Adapter & Lifecycle
+
+    private var adapterSectionCard: some View {
+        PulseGlassCard(palette: palette, cornerRadius: 20, padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 Button {
                     AldrinHaptics.tap()
                     session.isShowingConnectionSheet = true
@@ -201,262 +377,102 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(palette.ink3)
                     }
-                    .frame(minHeight: DCFSpacing.touchTargetMin)
                 }
                 .buttonStyle(.plain)
 
                 Toggle("Adaptive timing (ATAT1)", isOn: $session.config.adaptiveTiming)
                     .font(DCFTypography.appBody)
+                    .tint(palette.action)
                 Toggle("Single-PID polling", isOn: $session.config.singlePidAdapters)
                     .font(DCFTypography.appBody)
-
+                    .tint(palette.action)
                 Text(AccessorySetupAvailability.statusSummary)
                     .font(DCFTypography.label)
-                    .foregroundStyle(palette.ink2)
+                    .foregroundStyle(palette.ink3)
             }
         }
     }
 
-    private var shiftAndUnitsPlate: some View {
-        AldrinPlate(palette: palette) {
-            VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                Text("Instruments and units")
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(palette.ink)
+    // MARK: - 5. Storage, Sync & Backup
 
-                AldrinSegmentedPills(
-                    options: UnitSystem.allCases,
-                    selection: $session.config.unitSystem,
-                    label: { $0.rawValue },
-                    palette: palette
-                )
-
-                Toggle("Shift light bar", isOn: $session.config.theme.shiftLight)
-                    .font(DCFTypography.appBody)
-                Toggle("Flash at shift point", isOn: $session.config.theme.shiftFlash)
-                    .font(DCFTypography.appBody)
-
+    private var storageAndBackupCard: some View {
+        PulseGlassCard(palette: palette, cornerRadius: 20, padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Shift RPM")
+                    Text("\(tripRepository.trips.count) trips stored")
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink2)
                     Spacer()
-                    Text("\(Int(session.config.theme.shiftRpm)) rpm")
+                    Text(ByteCountFormatter.string(fromByteCount: tripRepository.totalStorageBytes, countStyle: .file))
                         .font(DCFTypography.rowNumeral)
                         .monospacedDigit()
                         .foregroundStyle(palette.ink)
                 }
-                Slider(value: $session.config.theme.shiftRpm, in: 4500...7200, step: 100)
 
-                Toggle("Smooth 120 Hz interpolation", isOn: $session.config.theme.smoothGauges)
+                Stepper("Retain up to \(session.config.maxStoredTrips) trips", value: $session.config.maxStoredTrips, in: 5...100, step: 5)
                     .font(DCFTypography.appBody)
-                Toggle("Keep screen awake while connected", isOn: $session.config.theme.keepScreenOn)
+
+                Toggle("Local-only privacy mode", isOn: localOnlyBinding)
                     .font(DCFTypography.appBody)
-            }
-        }
-    }
+                    .tint(palette.action)
 
-    // MARK: - Storage, Notifications & Unified Sync Tray
-
-    private var storageAndSyncTray: some View {
-        let syncRatio = min(1.0, Double(session.syncStorageBytes) / Double(500 * 1024 * 1024))
-        return AldrinTray(palette: palette) {
-            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-                VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                    Text("Trip retention and storage")
-                        .font(DCFTypography.cardTitle)
-                        .foregroundStyle(palette.ink)
-
-                    HStack {
-                        Text("\(tripRepository.trips.count) trips stored")
-                            .font(DCFTypography.appBody)
-                            .foregroundStyle(palette.ink2)
-                        Spacer()
-                        Text(ByteCountFormatter.string(fromByteCount: tripRepository.totalStorageBytes, countStyle: .file))
-                            .font(DCFTypography.rowNumeral)
-                            .monospacedDigit()
-                            .foregroundStyle(palette.ink)
-                    }
-
-                    AldrinSegmentedBar(
-                        progress: Double(tripRepository.trips.count) / Double(max(1, session.config.maxStoredTrips)),
-                        segmentCount: 16,
-                        palette: palette
-                    )
-
-                    Stepper("Retain up to \(session.config.maxStoredTrips) trips", value: $session.config.maxStoredTrips, in: 5...100, step: 5)
-                        .font(DCFTypography.appBody)
-
-                    Text("Latest completed trip is protected from automatic cleanup.")
-                        .font(DCFTypography.label)
-                        .foregroundStyle(palette.ink2)
+                if !session.config.isLocalOnlyPrivacyEnabled {
+                    TextField("HTTPS sync endpoint URL", text: endpointURLBinding)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .background(palette.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-            }
-
-            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-                VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                    HStack {
-                        Text("Notifications and sync")
-                            .font(DCFTypography.cardTitle)
-                            .foregroundStyle(palette.ink)
-                        Spacer()
-                        Text(notificationStatusLabel)
-                            .font(DCFTypography.label)
-                            .foregroundStyle(palette.ink2)
-                    }
-
-                    Button("Enable time-sensitive alerts") {
-                        AldrinHaptics.tap()
-                        Task {
-                            let granted = await session.notificationManager.requestAuthorization()
-                            syncStatusMessage = granted
-                                ? "Critical alert notifications enabled."
-                                : "Notification access not granted in iOS Settings."
-                        }
-                    }
-                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
-
-                    if !session.activeAnomalies.isEmpty {
-                        Button("Clear pinned alerts") {
-                            AldrinHaptics.tap()
-                            session.clearSafetyNotifications()
-                            syncStatusMessage = "Pinned anomaly alerts cleared."
-                        }
-                        .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
-                    }
-
-                    Toggle("Local-only privacy mode", isOn: localOnlyBinding)
-                        .font(DCFTypography.appBody)
-
-                    if !session.config.isLocalOnlyPrivacyEnabled {
-                        TextField("HTTPS sync endpoint URL", text: endpointURLBinding)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .padding(DCFSpacing.sm)
-                            .background(palette.surface2, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
-                    }
-
-                    HStack {
-                        Text("\(session.pendingSyncCount) pending")
-                            .font(DCFTypography.label)
-                            .foregroundStyle(palette.ink2)
-                        Spacer()
-                        Text(ByteCountFormatter.string(fromByteCount: session.syncStorageBytes, countStyle: .file))
-                            .font(DCFTypography.label)
-                            .monospacedDigit()
-                            .foregroundStyle(palette.ink2)
-                    }
-                    AldrinSegmentedBar(progress: syncRatio, segmentCount: 16, palette: palette)
-
-                    Button("Flush sync queue") {
-                        AldrinHaptics.tap()
-                        Task {
-                            let uploaded = await session.flushSyncQueueNow()
-                            syncStatusMessage = session.config.isLocalOnlyPrivacyEnabled
-                                ? "Local-only privacy mode is active."
-                                : "Uploaded \(uploaded) queued envelope(s)."
-                        }
-                    }
-                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
-
-                    if let syncStatusMessage {
-                        Text(syncStatusMessage)
-                            .font(DCFTypography.label)
-                            .foregroundStyle(palette.signalMark)
-                    }
-                }
-            }
-        }
-    }
-
-    private var diagnosticsAndBackupPlate: some View {
-        AldrinPlate(palette: palette) {
-            VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                Text("Diagnostics and backup")
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(palette.ink)
 
                 Text(metricKitObserver.lastDiagnosticSummary)
                     .font(DCFTypography.label)
-                    .foregroundStyle(palette.ink2)
+                    .foregroundStyle(palette.ink3)
 
-                HStack(spacing: DCFSpacing.sm) {
+                HStack(spacing: 10) {
                     Button("Copy backup") {
                         AldrinHaptics.tap()
                         UIPasteboard.general.string = session.exportBackupJSON()
                         backupMessage = "Configuration copied to clipboard."
                     }
-                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
+                    .font(DCFTypography.urbanist(14, weight: .medium))
+                    .foregroundStyle(palette.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(Capsule().fill(palette.surface2))
 
                     Button("Restore backup") {
                         AldrinHaptics.tap()
                         if let txt = UIPasteboard.general.string, session.importBackupJSON(txt) {
                             backupMessage = "Configuration restored."
                         } else {
-                            backupMessage = "Clipboard does not hold valid configuration JSON."
+                            backupMessage = "Clipboard does not hold valid JSON."
                         }
                     }
-                    .buttonStyle(DCFButtonStyle(variant: .secondary, palette: palette))
+                    .font(DCFTypography.urbanist(14, weight: .medium))
+                    .foregroundStyle(palette.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(Capsule().fill(palette.surface2))
                 }
 
                 if let backupMessage {
                     Text(backupMessage)
                         .font(DCFTypography.label)
-                        .foregroundStyle(palette.signalMark)
+                        .foregroundStyle(palette.accent)
                 }
 
-                HStack(spacing: DCFSpacing.sm) {
+                HStack {
                     Button("Restore pages") { showRestorePagesConfirm = true }
                         .font(DCFTypography.label)
                         .foregroundStyle(palette.ink2)
-                        .frame(minHeight: 36)
-                        .buttonStyle(.plain)
-
                     Spacer()
-
                     Button("Reset all settings", role: .destructive) { showResetAllConfirm = true }
                         .font(DCFTypography.label)
                         .foregroundStyle(palette.danger)
-                        .frame(minHeight: 36)
-                        .buttonStyle(.plain)
                 }
+                .padding(.top, 4)
             }
-        }
-    }
-
-    private var attributionsPlate: some View {
-        AldrinPlate(palette: palette) {
-            VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-                HStack(spacing: DCFSpacing.md) {
-                    AJMonogramView(palette: palette, size: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Aldrin's Design System · Instrument mode")
-                            .font(DCFTypography.cardTitle)
-                            .foregroundStyle(palette.ink)
-                        Text("Urbanist type · \(session.config.theme.activeSignal.rawValue) signal · \(session.config.theme.appearanceMode.displayName)")
-                            .font(DCFTypography.label)
-                            .foregroundStyle(palette.ink2)
-                    }
-                }
-                Text("3D car model: 2024 Hyundai Elantra N by Ddiaz Design (sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0.")
-                    .font(DCFTypography.label)
-                    .foregroundStyle(palette.ink2)
-                Text("Hyundai Mode 22 PIDs adapted from OBDb (CC-BY-SA-4.0). Font: Urbanist (SIL OFL 1.1).")
-                    .font(DCFTypography.label)
-                    .foregroundStyle(palette.ink2)
-            }
-        }
-    }
-
-    private var notificationStatusLabel: String {
-        switch session.notificationManager.authorizationStatus {
-        case .authorized: return "Enabled"
-        case .provisional: return "Provisional"
-        case .ephemeral: return "Ephemeral"
-        case .denied: return "Denied"
-        case .notDetermined: return "Not requested"
-        @unknown default: return "Unknown"
         }
     }
 }

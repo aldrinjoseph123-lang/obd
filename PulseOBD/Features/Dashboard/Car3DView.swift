@@ -3,120 +3,186 @@ import SceneKit
 import UIKit
 
 struct Car3DView: View {
-    enum ControlSource: String, CaseIterable, Identifiable {
-        case live = "Live ECU"
-        case manual = "Manual inspect"
+    enum RenderMode: String, CaseIterable, Identifiable {
+        case model3D = "3D"
+        case photo = "Photo"
         var id: String { rawValue }
     }
 
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
+    @Environment(\.dismiss) private var dismiss
     let palette: DCFPalette
 
+    @State private var renderMode: RenderMode = .model3D
     @State private var scene: SCNScene?
     @State private var loadError: String?
-    @State private var manualStatus = CarStatus()
-    @State private var controlSource: ControlSource = .live
 
-    private var effectiveStatus: CarStatus {
-        controlSource == .live ? publisher.snapshot.carStatus : manualStatus
-    }
+    private var isLive: Bool { session.lifecycleState.isLiveOrSimulated }
+    private var status: CarStatus { publisher.snapshot.carStatus }
+
+    private let gridCols = [
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10)
+    ]
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: DCFSpacing.md) {
-                    ZStack(alignment: .bottomLeading) {
-                        if let scene {
-                            ElantraSceneView(scene: scene, carStatus: effectiveStatus)
-                                .clipShape(RoundedRectangle(cornerRadius: DCFRadius.lg, style: .continuous))
-                        } else if let loadError {
-                            DCFWarningCard(
-                                isCritical: false,
-                                cause: "Car model failed to load",
-                                impact: loadError,
-                                actionTitle: nil,
-                                palette: palette
-                            )
-                        } else {
-                            ProgressView("Loading 2024 Elantra N")
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
+        ZStack {
+            PulseModeBackdrop(
+                mode: session.config.theme.activeDriveMode,
+                isDark: palette.isDark,
+                elantraNBranding: session.config.theme.isElantraNBrandingEnabled
+            )
 
-                        // Real glass only over the 3D subject
-                        HStack(spacing: DCFSpacing.xs) {
-                            overlayMetric("RPM", formatValue("01:0C"))
-                            overlayMetric("Boost", formatWithUnit("derived:boost"))
-                            overlayMetric("Oil", formatWithUnit("C:n_oil"))
-                        }
-                        .padding(DCFSpacing.sm)
+            VStack(spacing: 0) {
+                // Top Header (`[←] Vehicle status / Not connected   [3D | Photo]`)
+                HStack(spacing: 12) {
+                    Button {
+                        AldrinHaptics.tap()
+                        dismiss()
+                    } label: {
+                        Image(systemName: "arrow.left")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(palette.ink)
+                            .frame(width: 40, height: 40)
                     }
-                    .frame(minHeight: 330)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back")
 
-                    AldrinSegmentedPills(
-                        options: ControlSource.allCases,
-                        selection: $controlSource,
-                        label: { $0.rawValue },
-                        palette: palette
-                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Vehicle status")
+                            .font(DCFTypography.urbanist(18, weight: .regular))
+                            .foregroundStyle(palette.ink)
+                        Text(isLive ? "Live ECU telemetry" : "Not connected")
+                            .font(DCFTypography.urbanist(12, weight: .regular))
+                            .foregroundStyle(palette.ink2)
+                    }
 
-                    if controlSource == .manual {
-                        AldrinTray(palette: palette) {
-                            AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-                                VStack(spacing: DCFSpacing.xs) {
-                                    Toggle("Front left door", isOn: $manualStatus.doorFL)
-                                    Toggle("Front right door", isOn: $manualStatus.doorFR)
-                                    Toggle("Hood", isOn: $manualStatus.hood)
-                                    Toggle("Trunk", isOn: $manualStatus.trunk)
-                                    Toggle("Headlamps", isOn: $manualStatus.lowBeam)
-                                    Toggle("Brake lights", isOn: $manualStatus.brake)
-                                    Toggle("Handbrake ring", isOn: $manualStatus.handbrake)
-                                }
-                                .font(DCFTypography.appBody)
+                    Spacer()
+
+                    HStack(spacing: 2) {
+                        ForEach(RenderMode.allCases) { mode in
+                            let active = renderMode == mode
+                            Button {
+                                AldrinHaptics.tap()
+                                renderMode = mode
+                            } label: {
+                                Text(mode.rawValue)
+                                    .font(DCFTypography.urbanist(13, weight: .medium))
+                                    .foregroundStyle(active ? palette.onAction : palette.ink2)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 32)
+                                    .background(Capsule().fill(active ? palette.action : Color.clear))
                             }
+                            .buttonStyle(.plain)
                         }
                     }
-
-                    Color.clear
-                        .frame(height: DCFSpacing.dockClearance)
+                    .padding(3)
+                    .background(Capsule().fill(palette.glassFill))
+                    .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
                 }
-                .padding(.horizontal, DCFSpacing.outerMargin)
-                .padding(.vertical, DCFSpacing.sm)
-            }
-            .background(palette.bg.ignoresSafeArea())
-            .navigationTitle("Elantra N")
-            .navigationBarTitleDisplayMode(.inline)
-            .task {
-                if scene == nil && loadError == nil {
-                    loadCarModel()
-                }
-            }
-    }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
 
-    private func overlayMetric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(DCFTypography.label)
-                .foregroundStyle(palette.ink2)
-            Text(value)
-                .font(DCFTypography.cardTitle)
-                .monospacedDigit()
-                .foregroundStyle(palette.ink)
+                Spacer(minLength: 10)
+
+                // Center Car Stage with concentric halo rings + `No live data` pill
+                ZStack {
+                    if renderMode == .model3D {
+                        TurntableRingsOverlay(accent: palette.accent, isDark: palette.isDark)
+                            .frame(height: 220)
+                    }
+
+                    if let scene {
+                        ElantraSceneView(
+                            scene: scene,
+                            carStatus: status,
+                            isPhotoAngle: renderMode == .photo
+                        )
+                        .frame(height: 270)
+                    } else if let loadError {
+                        DCFWarningCard(
+                            isCritical: false,
+                            cause: "Car model unavailable",
+                            impact: loadError,
+                            actionTitle: nil,
+                            palette: palette
+                        )
+                        .padding(.horizontal, 24)
+                    } else {
+                        ProgressView()
+                            .tint(palette.ink2)
+                            .frame(height: 270)
+                    }
+                }
+
+                Text(isLive ? "ECU body status active" : "No live data")
+                    .font(DCFTypography.urbanist(12, weight: .medium))
+                    .foregroundStyle(palette.ink)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(palette.isDark ? Color.black.opacity(0.60) : Color.white.opacity(0.80)))
+                    .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.8))
+                    .padding(.top, 8)
+
+                Spacer(minLength: 14)
+
+                // Bottom 2x4 Body/Chassis Telemetry Matrix
+                LazyVGrid(columns: gridCols, spacing: 10) {
+                    bodyCard("HEADLIGHTS", value: isLive ? headlightsText : "—")
+                    bodyCard("INDICATORS", value: isLive ? indicatorsText : "—")
+                    bodyCard("BRAKE PEDAL", value: isLive ? (status.brake ? "Pressed" : "Released") : "—")
+                    bodyCard("HANDBRAKE", value: isLive ? (status.handbrake ? "Engaged" : "Off") : "—")
+                    bodyCard("DOORS", value: isLive ? doorsText : "—")
+                    bodyCard("TRUNK", value: isLive ? (status.trunk ? "Open" : "Closed") : "—")
+                    bodyCard("HOOD", value: isLive ? (status.hood ? "Open" : "Closed") : "—")
+                    bodyCard("TYRES FL · FR · RL · RR", value: isLive ? "35 · 35 · 34 · 34" : "—")
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
         }
-        .padding(.horizontal, DCFSpacing.sm)
-        .padding(.vertical, DCFSpacing.xs)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
-        .background(palette.glassSmoke, in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous))
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            if scene == nil && loadError == nil {
+                loadCarModel()
+            }
+        }
     }
 
-    private func formatValue(_ id: String) -> String {
-        guard let s = session.sensor(for: id) else { return "—" }
-        return s.formatValue(publisher.snapshot.values[id], unitSystem: session.config.unitSystem)
+    private func bodyCard(_ title: String, value: String) -> some View {
+        PulseGlassCard(palette: palette, cornerRadius: 14, padding: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(DCFTypography.urbanist(10.5, weight: .medium))
+                    .tracking(0.8)
+                    .foregroundStyle(palette.ink3)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(value)
+                    .font(DCFTypography.urbanist(14, weight: .regular))
+                    .foregroundStyle(value == "—" ? palette.ink3 : palette.ink)
+                    .lineLimit(1)
+            }
+        }
     }
 
-    private func formatWithUnit(_ id: String) -> String {
-        guard let s = session.sensor(for: id) else { return "—" }
-        let val = s.formatValue(publisher.snapshot.values[id], unitSystem: session.config.unitSystem)
-        return val == "—" ? "—" : "\(val) \(s.displayUnit(session.config.unitSystem))"
+    private var headlightsText: String {
+        if status.highBeam { return "High beam" }
+        if status.lowBeam || status.headLamps { return "Low beam" }
+        return "Off"
+    }
+
+    private var indicatorsText: String {
+        if status.hazard { return "Hazard" }
+        if status.turnL { return "Left" }
+        if status.turnR { return "Right" }
+        return "Off"
+    }
+
+    private var doorsText: String {
+        let openCount = [status.doorFL, status.doorFR, status.doorRL, status.doorRR].filter { $0 }.count
+        return openCount == 0 ? "All closed" : "\(openCount) open"
     }
 
     private func loadCarModel() {
@@ -130,18 +196,18 @@ struct Car3DView: View {
     }
 
     private func setupStudioLighting(on scene: SCNScene) {
-        scene.background.contents = UIColor(red: 0.02, green: 0.02, blue: 0.024, alpha: 1.0)
+        scene.background.contents = UIColor.clear
         let keyLight = SCNNode()
         keyLight.light = SCNLight()
         keyLight.light?.type = .directional
-        keyLight.light?.intensity = 1300
+        keyLight.light?.intensity = 1350
         keyLight.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 4, 0)
         scene.rootNode.addChildNode(keyLight)
 
         let rimLight = SCNNode()
         rimLight.light = SCNLight()
         rimLight.light?.type = .directional
-        rimLight.light?.intensity = 850
+        rimLight.light?.intensity = 880
         rimLight.light?.color = UIColor(red: 0.78, green: 0.88, blue: 1.0, alpha: 1.0)
         rimLight.eulerAngles = SCNVector3(-Float.pi / 5, -Float.pi * 0.75, 0)
         scene.rootNode.addChildNode(rimLight)
@@ -149,37 +215,77 @@ struct Car3DView: View {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 520
+        ambient.light?.intensity = 600
         scene.rootNode.addChildNode(ambient)
 
         let cam = SCNNode()
+        cam.name = "studioCam"
         cam.camera = SCNCamera()
-        cam.camera?.fieldOfView = 38
-        cam.position = SCNVector3(3.4, 1.45, 4.1)
-        cam.look(at: SCNVector3(0, 0.45, 0))
+        cam.camera?.fieldOfView = 34
+        cam.position = SCNVector3(0.0, 1.05, 4.4)
+        cam.look(at: SCNVector3(0, 0.42, 0))
         scene.rootNode.addChildNode(cam)
+    }
+}
+
+private struct TurntableRingsOverlay: View {
+    let accent: Color
+    let isDark: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            for scale in [0.94, 0.74] {
+                let rw = w * scale
+                let rh = h * 0.48 * scale
+                let rect = CGRect(x: (w - rw) / 2, y: h * 0.60 - rh / 2, width: rw, height: rh)
+                ctx.stroke(
+                    Path(ellipseIn: rect),
+                    with: .color(accent.opacity(isDark ? 0.25 : 0.30)),
+                    lineWidth: 1.0
+                )
+            }
+        }
     }
 }
 
 private struct ElantraSceneView: UIViewRepresentable {
     let scene: SCNScene
     let carStatus: CarStatus
+    let isPhotoAngle: Bool
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
         view.scene = scene
-        view.allowsCameraControl = true
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.allowsCameraControl = !isPhotoAngle
         view.autoenablesDefaultLighting = false
         view.antialiasingMode = .multisampling4X
         view.defaultCameraController.interactionMode = .orbitTurntable
         view.defaultCameraController.maximumVerticalAngle = 75
         view.defaultCameraController.minimumVerticalAngle = 4
+        applyCamera(isPhoto: isPhotoAngle, to: scene, view: view)
         applyStatus(carStatus, to: scene)
         return view
     }
 
     func updateUIView(_ uiView: SCNView, context: Context) {
+        uiView.allowsCameraControl = !isPhotoAngle
+        applyCamera(isPhoto: isPhotoAngle, to: scene, view: uiView)
         applyStatus(carStatus, to: scene)
+    }
+
+    private func applyCamera(isPhoto: Bool, to scene: SCNScene, view: SCNView) {
+        guard let cam = scene.rootNode.childNode(withName: "studioCam", recursively: false) else { return }
+        if isPhoto {
+            cam.position = SCNVector3(3.1, 1.15, 3.6)
+        } else {
+            cam.position = SCNVector3(0.0, 1.0, 4.3)
+        }
+        cam.look(at: SCNVector3(0, 0.42, 0))
+        view.pointOfView = cam
     }
 
     private func applyStatus(_ status: CarStatus, to scene: SCNScene) {

@@ -26,68 +26,78 @@ struct TripsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DCFSpacing.md) {
-                    AldrinHeaderBand(
-                        lightLead: "Recorded",
-                        heavyFocus: "trips",
-                        contextDim: "\(tripRepository.trips.count) session(s) archived,",
-                        contextBright: "offline replay ready",
-                        palette: palette
-                    )
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Every drive is summarised automatically: low, average and high for each sensor, and full raw transport capture for offline replay. The last \(session.config.maxStoredTrips) are kept; pin a trip to keep it for good.")
+                    .font(DCFTypography.appBody)
+                    .foregroundStyle(palette.ink2)
 
-                    if let last = tripRepository.lastSuccessfulTrip {
-                        lastTripHeroCard(last)
-                            .aldrinRise()
-                    } else {
-                        DCFEmptyCard(
-                            title: "No recorded trips yet",
-                            message: "Start a live adapter or simulator session from Dashboard to create an offline replay capture.",
-                            actionTitle: "Start simulator",
-                            palette: palette
-                        ) {
-                            AldrinHaptics.tap()
-                            Task { await session.startSimulator() }
+                if let last = tripRepository.lastSuccessfulTrip {
+                    lastTripHeroCard(last)
+                } else {
+                    PulseGlassCard(palette: palette, cornerRadius: 20, padding: 18) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("No recorded trips yet")
+                                .font(DCFTypography.cardTitle)
+                                .foregroundStyle(palette.ink)
+                            Text("Start a live adapter or simulator session from Connection or Dashboard to record an offline replay bundle.")
+                                .font(DCFTypography.appBody)
+                                .foregroundStyle(palette.ink2)
+                            Button {
+                                AldrinHaptics.tap()
+                                Task { await session.startSimulator() }
+                            } label: {
+                                Text("Start simulator")
+                                    .font(DCFTypography.buttonLabel)
+                                    .foregroundStyle(palette.onAction)
+                                    .padding(.horizontal, 20)
+                                    .frame(height: 44)
+                                    .background(Capsule().fill(palette.action))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
+                }
 
-                    if let attempt = tripRepository.lastConnectionAttempt {
-                        lastAttemptCard(attempt)
-                    }
+                if let attempt = tripRepository.lastConnectionAttempt {
+                    lastAttemptCard(attempt)
+                }
 
+                HStack {
+                    Text("RECENT TRIPS")
+                        .font(DCFTypography.urbanist(11, weight: .medium))
+                        .tracking(1.4)
+                        .foregroundStyle(palette.ink3)
+                    Spacer()
                     AldrinSegmentedPills(
                         options: TripFilter.allCases,
                         selection: $filter,
                         label: { $0.rawValue },
                         palette: palette
                     )
+                }
 
-                    if filteredTrips.isEmpty {
-                        AldrinPlate(palette: palette) {
-                            Text("No trips match the \(filter.rawValue.lowercased()) filter.")
-                                .font(DCFTypography.appBody)
-                                .foregroundStyle(palette.ink2)
-                        }
-                    } else {
-                        AldrinTray(palette: palette) {
-                            ForEach(filteredTrips) { trip in
-                                tripPlateRow(trip)
-                            }
+                if filteredTrips.isEmpty {
+                    PulseGlassCard(palette: palette, cornerRadius: 18, padding: 16) {
+                        Text("No trips match the \(filter.rawValue.lowercased()) filter.")
+                            .font(DCFTypography.appBody)
+                            .foregroundStyle(palette.ink2)
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(filteredTrips) { trip in
+                            tripGlassCardRow(trip)
                         }
                     }
-
-                    Color.clear
-                        .frame(height: DCFSpacing.dockClearance)
                 }
-                .padding(.horizontal, DCFSpacing.outerMargin)
-                .padding(.top, DCFSpacing.sm)
+
+                Color.clear.frame(height: 24)
             }
-            .background(palette.bg.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .refreshable {
-                await tripRepository.recoverAndReload()
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+        }
+        .refreshable {
+            await tripRepository.recoverAndReload()
         }
     }
 
@@ -95,8 +105,8 @@ struct TripsView: View {
         let integrity = tripRepository.loadIntegrity(for: trip.tripId)
         let isVerified = integrity?.isValid == true
 
-        return AldrinPlate(palette: palette, cornerRadius: DCFRadius.lg, padding: DCFSpacing.cardPad) {
-            VStack(alignment: .leading, spacing: DCFSpacing.md) {
+        return PulseGlassCard(palette: palette, cornerRadius: 20, padding: 18) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Last recorded trip")
@@ -118,9 +128,9 @@ struct TripsView: View {
                     )
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: DCFSpacing.xs) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(formatDuration(trip.durationSec))
-                        .font(DCFTypography.urbanist(48, weight: .ultraLight))
+                        .font(DCFTypography.urbanist(44, weight: .ultraLight))
                         .monospacedDigit()
                         .foregroundStyle(palette.ink)
                     Text("duration")
@@ -129,7 +139,7 @@ struct TripsView: View {
                     Spacer()
                 }
 
-                HStack(spacing: DCFSpacing.lg) {
+                HStack(spacing: 18) {
                     metricCell(title: "Sensors", value: "\(trip.recordedPIDIds.count)")
                     metricCell(title: "Samples", value: "\(trip.sampleCount)")
                     metricCell(title: "Events", value: "\(trip.diagnosticEventCount)")
@@ -146,19 +156,19 @@ struct TripsView: View {
                     .environmentObject(session)
                 } label: {
                     HStack {
-                        Text("Open diagnostics")
+                        Text("Open diagnostics & replay")
                         Spacer()
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 14, weight: .regular))
-                            .frame(width: 34, height: 34)
+                            .font(.system(size: 14))
+                            .frame(width: 32, height: 32)
                             .background(palette.onAction, in: Circle())
                             .foregroundStyle(palette.action)
                     }
                     .font(DCFTypography.buttonLabel)
-                    .padding(.leading, DCFSpacing.lg)
+                    .padding(.leading, 18)
                     .padding(.trailing, 7)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(palette.action, in: Capsule())
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(PulseCardShape(isChamfered: palette.driveMode == .n, cornerRadius: 999).fill(palette.action))
                     .foregroundStyle(palette.onAction)
                 }
                 .buttonStyle(.plain)
@@ -171,8 +181,9 @@ struct TripsView: View {
         let isInProgress = attempt.outcome.localizedCaseInsensitiveContains("Scan") || attempt.outcome.localizedCaseInsensitiveContains("In progress")
         let badgeColor = isFailed ? palette.danger : (isInProgress ? palette.warning : palette.success)
         let badgeIcon = isFailed ? "xmark.circle" : (isInProgress ? "dot.radiowaves.left.and.right" : "checkmark.circle")
-        return AldrinPlate(palette: palette) {
-            VStack(alignment: .leading, spacing: DCFSpacing.xs) {
+
+        return PulseGlassCard(palette: palette, cornerRadius: 18, padding: 16) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Last connection attempt")
                         .font(DCFTypography.label)
@@ -197,16 +208,15 @@ struct TripsView: View {
                 NavigationLink {
                     ConnectionAttemptDetailView(attempt: attempt, palette: palette)
                 } label: {
-                    HStack(spacing: DCFSpacing.xs) {
+                    HStack(spacing: 6) {
                         Text("Inspect log (\(attempt.entries.count))")
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 12, weight: .regular))
+                        Image(systemName: "arrow.up.right").font(.system(size: 11))
                     }
                     .font(DCFTypography.label)
                     .foregroundStyle(palette.ink)
-                    .padding(.horizontal, DCFSpacing.md)
-                    .frame(minHeight: 36)
-                    .background(palette.glassFill, in: Capsule())
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 34)
+                    .background(palette.surface2, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
@@ -214,10 +224,10 @@ struct TripsView: View {
         }
     }
 
-    private func tripPlateRow(_ trip: TripManifest) -> some View {
+    private func tripGlassCardRow(_ trip: TripManifest) -> some View {
         let isLastProtected = (trip.tripId == tripRepository.lastSuccessfulTrip?.tripId)
-        return AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-            HStack(spacing: DCFSpacing.sm) {
+        return PulseGlassCard(palette: palette, cornerRadius: 18, padding: 16) {
+            HStack(spacing: 12) {
                 NavigationLink {
                     TripDetailAndReplayView(
                         manifest: trip,
@@ -227,19 +237,23 @@ struct TripsView: View {
                     )
                     .environmentObject(session)
                 } label: {
-                    VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
-                        HStack(spacing: DCFSpacing.xs) {
-                            Circle()
-                                .fill(trip.status == .completed ? palette.success : (trip.status == .interrupted ? palette.warning : palette.info))
-                                .frame(width: 7, height: 7)
-                            Text(trip.startedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(DCFTypography.cardTitle)
-                                .foregroundStyle(palette.ink)
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(trip.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(DCFTypography.urbanist(16, weight: .regular))
+                            .foregroundStyle(palette.ink)
                         Text("\(formatDuration(trip.durationSec)) · \(trip.sampleCount) samples · \(trip.exchangeCount) cmds")
-                            .font(DCFTypography.label)
+                            .font(DCFTypography.appBody)
                             .monospacedDigit()
                             .foregroundStyle(palette.ink2)
+                        if trip.diagnosticEventCount > 0 {
+                            Text("\(trip.diagnosticEventCount) diagnostic event(s)")
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.danger)
+                        } else if trip.status == .interrupted {
+                            Text("Interrupted session — recovered")
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.warning)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -293,19 +307,19 @@ private struct ConnectionAttemptDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DCFSpacing.md) {
-                AldrinPlate(palette: palette) {
-                    VStack(alignment: .leading, spacing: DCFSpacing.xs) {
+            VStack(alignment: .leading, spacing: 12) {
+                PulseGlassCard(palette: palette, cornerRadius: 18, padding: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
                         row("Adapter", attempt.adapterName)
                         row("Outcome", attempt.outcome)
                         row("Started", attempt.startedAt.formatted(date: .abbreviated, time: .standard))
                     }
                 }
 
-                AldrinTray(palette: palette) {
-                    ForEach(attempt.entries) { entry in
-                        AldrinPlate(palette: palette, cornerRadius: DCFRadius.nestedInTray, padding: DCFSpacing.md) {
-                            VStack(alignment: .leading, spacing: DCFSpacing.xxs) {
+                PulseGlassCard(palette: palette, cornerRadius: 18, padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(attempt.entries.enumerated()), id: \.element.id) { idx, entry in
+                            VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(entry.level.capitalized)
                                         .font(DCFTypography.label)
@@ -320,17 +334,23 @@ private struct ConnectionAttemptDetailView: View {
                                     .font(DCFTypography.appBody)
                                     .foregroundStyle(palette.ink)
                             }
+                            .padding(14)
+
+                            if idx < attempt.entries.count - 1 {
+                                Rectangle().fill(palette.line).frame(height: 1).padding(.horizontal, 14)
+                            }
                         }
                     }
                 }
-
-                Color.clear
-                    .frame(height: DCFSpacing.dockClearance)
             }
-            .padding(.horizontal, DCFSpacing.outerMargin)
-            .padding(.vertical, DCFSpacing.sm)
+            .padding(16)
         }
-        .background(palette.bg.ignoresSafeArea())
+        .background(
+            PulseModeBackdrop(
+                mode: palette.driveMode,
+                isDark: palette.isDark
+            )
+        )
         .navigationTitle("Connection log")
         .navigationBarTitleDisplayMode(.inline)
     }

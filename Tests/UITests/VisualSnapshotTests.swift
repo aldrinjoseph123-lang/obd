@@ -14,7 +14,7 @@ final class VisualSnapshotTests: XCTestCase {
         try FileManager.default.createDirectory(at: snapshotOutputDir, withIntermediateDirectories: true)
     }
 
-    func testRenderAndValidateAllScreensAcrossNightAndDay() async throws {
+    func testRenderAndValidateAllScreensAcrossModes() async throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapshotState_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -38,7 +38,7 @@ final class VisualSnapshotTests: XCTestCase {
             notificationManager: notif
         )
 
-        // Seed realistic multi-step Elantra N telemetry history for sparklines, dials & range rulers
+        // Seed realistic multi-step Elantra N telemetry history for live gauges & charts
         let baseTs = Date().addingTimeInterval(-12)
         let sampleSeries: [(Double, Double, Double, Double, Double)] = [
             (2150, 58, 72, 86, 94),
@@ -55,8 +55,10 @@ final class VisualSnapshotTests: XCTestCase {
                 DecodedReading(sensorId: "derived:boost", value: step.2, rawBytes: [], unit: "kPa", timestamp: ts),
                 DecodedReading(sensorId: "01:05", value: step.3, rawBytes: [], unit: "°C", timestamp: ts),
                 DecodedReading(sensorId: "C:n_oil", value: step.4, rawBytes: [], unit: "°C", timestamp: ts),
+                DecodedReading(sensorId: "C:n_tp", value: 112.0, rawBytes: [], unit: "kPa", timestamp: ts),
                 DecodedReading(sensorId: "C:n_dct1", value: 84.0, rawBytes: [], unit: "°C", timestamp: ts),
                 DecodedReading(sensorId: "01:11", value: 42.0, rawBytes: [], unit: "%", timestamp: ts),
+                DecodedReading(sensorId: "01:0E", value: 16.5, rawBytes: [], unit: "°", timestamp: ts),
                 DecodedReading(sensorId: "01:2F", value: 64.0, rawBytes: [], unit: "%", timestamp: ts),
                 DecodedReading(sensorId: "01:42", value: 14.3, rawBytes: [], unit: "V", timestamp: ts),
                 DecodedReading(sensorId: "01:0F", value: 31.0, rawBytes: [], unit: "°C", timestamp: ts),
@@ -65,7 +67,6 @@ final class VisualSnapshotTests: XCTestCase {
         }
         await publisher.refreshImmediately()
 
-        // Create a real recorded trip so TripsView and TripDetailAndReplayView have rich diagnostics
         let recorder = try repo.createTripRecorder(adapterName: "OBDLink CX", transportKind: .simulator, vehicleName: "2024 Hyundai Elantra N")
         let simClient = ELM327Client(transport: SimulatorTransport(), observer: recorder)
         _ = try await simClient.initialize(adaptiveTiming: true)
@@ -81,13 +82,14 @@ final class VisualSnapshotTests: XCTestCase {
         await simClient.stop()
         await repo.recoverAndReload()
 
-        let nightLime = DCFPalette.palette(for: .opsDark, signalChoice: .lime)
-        let dayOrange = DCFPalette.palette(for: .calmLight, signalChoice: .orange)
+        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
+        let lightN = DCFPalette.palette(for: .calmLight, signalChoice: .ion, driveMode: .n, glassBlur: true)
 
-        // 1. Live App Coordinator Shell (Night + Lime + Floating Dock)
+        // 1. Live Dashboard in Dark + ECO Topographic Mode
         session.config.theme.appearanceMode = .opsDark
-        session.config.theme.signal = .lime
-        let coordImg = await renderSnapshot(
+        session.config.theme.driveMode = .eco
+        session.activePageIndex = 0
+        let dashEcoImg = await renderSnapshot(
             AppCoordinatorView(
                 session: session,
                 publisher: publisher,
@@ -97,76 +99,158 @@ final class VisualSnapshotTests: XCTestCase {
                 metricKitObserver: metricKit
             ),
             colorScheme: .dark,
-            name: "01_app_dashboard_night_lime"
+            name: "01_dash_dark_eco"
         )
-        assertPixelBrightness(coordImg, expectDarkBackground: true, label: "Night dashboard")
+        assertPixelBrightness(dashEcoImg, expectDarkBackground: true, label: "Dark ECO dashboard")
 
-        // 2. Dashboard in Day + Orange Signal
+        // 2. Dashboard in Light + N Mode (Chamfered corners + Page 7 / Track)
         session.config.theme.appearanceMode = .calmLight
-        session.config.theme.signal = .orange
-        let dayDashImg = await renderSnapshot(
-            DashboardView(publisher: publisher, replayController: replay, palette: dayOrange)
-                .environmentObject(session),
+        session.config.theme.driveMode = .n
+        session.activePageIndex = 6
+        let dashLightNImg = await renderSnapshot(
+            AppCoordinatorView(
+                session: session,
+                publisher: publisher,
+                tripRepository: repo,
+                replayController: replay,
+                bleManager: ble,
+                metricKitObserver: metricKit
+            ),
             colorScheme: .light,
-            name: "02_dashboard_day_orange"
+            name: "02_dash_light_n"
         )
-        assertPixelBrightness(dayDashImg, expectDarkBackground: false, label: "Day dashboard")
+        assertPixelBrightness(dashLightNImg, expectDarkBackground: false, label: "Light N dashboard")
 
-        // Restore Night + Lime for subsequent screen captures
+        // Restore Dark + ECO for remaining captures
         session.config.theme.appearanceMode = .opsDark
-        session.config.theme.signal = .lime
+        session.config.theme.driveMode = .eco
+        session.activePageIndex = 0
 
-        // 3. Vehicle Health Stage & Architectural Diagram
-        let vehImg = await renderSnapshot(
-            VehicleView(publisher: publisher, palette: nightLime)
-                .environmentObject(session),
+        // 3. Slide-Out Drawer Overlay
+        let drawerImg = await renderSnapshot(
+            ZStack(alignment: .leading) {
+                PulseModeBackdrop(mode: .eco, isDark: true, elantraNBranding: true)
+                PulseDrawerOverlay(
+                    isPresented: .constant(true),
+                    selectedSection: .constant(.dashboard),
+                    lifecycleState: session.lifecycleState,
+                    driveMode: .eco,
+                    elantraNBranding: true,
+                    palette: darkEco,
+                    onOpenVehicleStatus: {},
+                    onOpenConnection: {}
+                )
+            },
             colorScheme: .dark,
-            name: "03_vehicle_health_night"
+            name: "03_drawer_dark_eco"
         )
-        assertNonBlank(vehImg, label: "Vehicle view")
+        assertNonBlank(drawerImg, label: "Drawer overlay")
 
-        // 4. Trips Archive & Hero Card
-        let tripsImg = await renderSnapshot(
-            TripsView(tripRepository: repo, replayController: replay, palette: nightLime)
-                .environmentObject(session),
+        // 4. Live Data Sensor Browser
+        let liveDataImg = await renderSnapshot(
+            ZStack {
+                PulseModeBackdrop(mode: .eco, isDark: true)
+                LiveDataView(publisher: publisher, palette: darkEco)
+                    .environmentObject(session)
+            },
             colorScheme: .dark,
-            name: "04_trips_night"
+            name: "04_livedata_dark_eco"
+        )
+        assertNonBlank(liveDataImg, label: "Live data view")
+
+        // 5. Live Graphs
+        let liveGraphsImg = await renderSnapshot(
+            ZStack {
+                PulseModeBackdrop(mode: .eco, isDark: true)
+                LiveGraphsView(publisher: publisher, palette: darkEco)
+                    .environmentObject(session)
+            },
+            colorScheme: .dark,
+            name: "05_livegraphs_dark_eco"
+        )
+        assertNonBlank(liveGraphsImg, label: "Live graphs view")
+
+        // 6. Alerts
+        let alertsImg = await renderSnapshot(
+            ZStack {
+                PulseModeBackdrop(mode: .eco, isDark: true)
+                AlertsView(palette: darkEco)
+                    .environmentObject(session)
+            },
+            colorScheme: .dark,
+            name: "06_alerts_dark_eco"
+        )
+        assertNonBlank(alertsImg, label: "Alerts view")
+
+        // 7. Custom PIDs
+        let customPidsImg = await renderSnapshot(
+            ZStack {
+                PulseModeBackdrop(mode: .eco, isDark: true)
+                CustomPidsView(palette: darkEco)
+                    .environmentObject(session)
+            },
+            colorScheme: .dark,
+            name: "07_custompids_dark_eco"
+        )
+        assertNonBlank(customPidsImg, label: "Custom PIDs view")
+
+        // 8. Trips & Replay Detail
+        let tripsImg = await renderSnapshot(
+            ZStack {
+                PulseModeBackdrop(mode: .eco, isDark: true)
+                TripsView(tripRepository: repo, replayController: replay, palette: darkEco)
+                    .environmentObject(session)
+            },
+            colorScheme: .dark,
+            name: "08_trips_dark_eco"
         )
         assertNonBlank(tripsImg, label: "Trips view")
 
-        // 5. Trip Detail & Breakpoint Replay Inspector
         let replayDetailImg = await renderSnapshot(
             NavigationStack {
                 TripDetailAndReplayView(
                     manifest: manifest,
                     tripRepository: repo,
                     replayController: replay,
-                    palette: nightLime
+                    palette: darkEco
                 )
                 .environmentObject(session)
             },
             colorScheme: .dark,
-            name: "05_trip_replay_night"
+            name: "08b_trip_replay_dark_eco"
         )
         assertNonBlank(replayDetailImg, label: "Replay detail view")
 
-        // 6. Settings (Night/Day preview + 6-Signal Orbit + Storage Segmented Bar + AJ Monogram)
-        let settingsImg = await renderSnapshot(
-            SettingsView(tripRepository: repo, metricKitObserver: metricKit, palette: nightLime)
+        // 9. Vehicle Status 3D
+        let vehImg = await renderSnapshot(
+            Car3DView(publisher: publisher, palette: darkEco)
                 .environmentObject(session),
             colorScheme: .dark,
-            name: "06_settings_night"
+            name: "09_vehicle_status_3d"
+        )
+        assertNonBlank(vehImg, label: "Vehicle 3D status view")
+
+        // 10. Settings (Units, 4 Drive Mode Artwork Cards, Display)
+        let settingsImg = await renderSnapshot(
+            ZStack {
+                PulseModeBackdrop(mode: .eco, isDark: true)
+                SettingsView(tripRepository: repo, metricKitObserver: metricKit, palette: darkEco)
+                    .environmentObject(session)
+            },
+            colorScheme: .dark,
+            name: "10_settings_dark_eco"
         )
         assertNonBlank(settingsImg, label: "Settings view")
 
-        // 7. Connection Radar & Adapter Discovery Sheet
+        // 11. Connection View
         let connImg = await renderSnapshot(
-            ConnectionSheetView(bleManager: ble, tripRepository: repo, palette: nightLime)
+            ConnectionSheetView(bleManager: ble, tripRepository: repo, palette: darkEco)
                 .environmentObject(session),
             colorScheme: .dark,
-            name: "07_connection_sheet_night"
+            name: "11_connection_dark_eco"
         )
-        assertNonBlank(connImg, label: "Connection sheet")
+        assertNonBlank(connImg, label: "Connection view")
+        _ = lightN
     }
 
     private func renderSnapshot<V: View>(
@@ -176,8 +260,8 @@ final class VisualSnapshotTests: XCTestCase {
     ) async -> UIImage {
         let size = CGSize(width: 393, height: 852)
         let groundUIColor: UIColor = (colorScheme == .dark)
-            ? .black
-            : UIColor(red: 231.0 / 255.0, green: 232.0 / 255.0, blue: 234.0 / 255.0, alpha: 1.0)
+            ? UIColor(red: 0.03, green: 0.06, blue: 0.06, alpha: 1.0)
+            : UIColor(red: 0.90, green: 0.93, blue: 0.96, alpha: 1.0)
         let host = UIHostingController(rootView: view.preferredColorScheme(colorScheme))
         host.overrideUserInterfaceStyle = (colorScheme == .dark ? .dark : .light)
         host.view.backgroundColor = groundUIColor
@@ -197,7 +281,6 @@ final class VisualSnapshotTests: XCTestCase {
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
 
-        // Let .aldrinRise animations & async tasks settle cleanly without blocking cooperative concurrency
         try? await Task.sleep(nanoseconds: 650_000_000)
         host.view.layoutIfNeeded()
 
@@ -261,9 +344,9 @@ final class VisualSnapshotTests: XCTestCase {
         let lum = (Double(pixel[0]) + Double(pixel[1]) + Double(pixel[2])) / (3.0 * 255.0)
 
         if expectDarkBackground {
-            XCTAssertLessThan(lum, 0.15, "\(label) expected true dark background, got lum=\(lum) rgb=\(pixel)")
+            XCTAssertLessThan(lum, 0.25, "\(label) expected dark background, got lum=\(lum) rgb=\(pixel)")
         } else {
-            XCTAssertGreaterThan(lum, 0.70, "\(label) expected bright Day ground, got lum=\(lum) rgb=\(pixel)")
+            XCTAssertGreaterThan(lum, 0.65, "\(label) expected bright Light background, got lum=\(lum) rgb=\(pixel)")
         }
     }
 }

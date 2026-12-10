@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Neutral borderless instrument plate (`a-surface`, `radius-md`) or hero mesh tile.
-/// No card borders, no axes/grids: thin 1-2px instrument tracks, printed end labels, one signal mark max.
+/// Frosted glass telemetry instrument tile matching PulseOBD Android (`test27`).
+/// Supports Dial, Arc, Bar (continuous & N-mode segmented blocks), Digital KPI, and Sparkline Graph,
+/// plus N-mode chamfered corners and inline `<` / `✎` / `>` customisation controls.
 struct GaugeCard: View {
     let widget: DashboardWidget
     let sensor: OBDSensor
@@ -12,15 +13,28 @@ struct GaugeCard: View {
     let palette: DCFPalette
     let smoothGauges: Bool
     let isCustomising: Bool
+    var isCompact: Bool = false
     var highlightSignal: Bool = false
     var useMeshSurface: Bool = false
-    var cornerRadius: CGFloat = DCFRadius.md
+    var cornerRadius: CGFloat = 18
+    var onMoveBack: (() -> Void)? = nil
+    var onMoveForward: (() -> Void)? = nil
     var onDrillDown: (() -> Void)? = nil
     var onEdit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var range: ClosedRange<Double> { sensor.displayRange(unitSystem) }
+    private var range: ClosedRange<Double> {
+        let base = sensor.displayRange(unitSystem)
+        let lo = widget.customMin ?? base.lowerBound
+        let hi = widget.customMax ?? base.upperBound
+        return min(lo, hi)...max(min(lo, hi) + 0.0001, hi)
+    }
+
+    private var decimals: Int {
+        widget.customDecimals ?? sensor.decimals
+    }
+
     private var displayValue: Double? { rawValue.map { sensor.displayValue($0, unitSystem: unitSystem) } }
     private var displayPeak: Double? { peakValue.map { sensor.displayValue($0, unitSystem: unitSystem) } }
 
@@ -30,10 +44,30 @@ struct GaugeCard: View {
         return min(1, max(0, (v - range.lowerBound) / span))
     }
 
+    private var cautionFractionStart: Double? {
+        if let hi = widget.limitHigh ?? sensor.cautionHigh ?? sensor.criticalHigh {
+            let dh = widget.limitHigh != nil ? hi : sensor.displayValue(hi, unitSystem: unitSystem)
+            let span = max(0.0001, range.upperBound - range.lowerBound)
+            return min(1, max(0, (dh - range.lowerBound) / span))
+        }
+        return nil
+    }
+
+    private var cautionLowFractionEnd: Double? {
+        if let lo = widget.limitLow ?? sensor.cautionLow ?? sensor.criticalLow {
+            let dl = widget.limitLow != nil ? lo : sensor.displayValue(lo, unitSystem: unitSystem)
+            let span = max(0.0001, range.upperBound - range.lowerBound)
+            return min(1, max(0, (dl - range.lowerBound) / span))
+        }
+        return nil
+    }
+
     private enum StatusLevel { case normal, caution, critical }
 
     private var statusLevel: StatusLevel {
         guard let raw = rawValue else { return .normal }
+        if let hi = widget.limitHigh, sensor.displayValue(raw, unitSystem: unitSystem) >= hi { return .critical }
+        if let lo = widget.limitLow, sensor.displayValue(raw, unitSystem: unitSystem) <= lo { return .critical }
         if let ch = sensor.criticalHigh, raw >= ch { return .critical }
         if let cl = sensor.criticalLow, raw <= cl { return .critical }
         if let wh = sensor.cautionHigh, raw >= wh { return .caution }
@@ -46,8 +80,10 @@ struct GaugeCard: View {
         case .critical: return palette.danger
         case .caution: return palette.warning
         case .normal:
-            if useMeshSurface { return palette.signal }
-            return highlightSignal ? palette.signalMark : palette.ink
+            if let hex = widget.accentColorHex, !hex.isEmpty {
+                return Color(dcfString: hex)
+            }
+            return highlightSignal ? palette.accent : palette.accent
         }
     }
 
@@ -59,397 +95,481 @@ struct GaugeCard: View {
         sensor.displayUnit(unitSystem)
     }
 
-    private var splitParts: (whole: String, fraction: String) {
-        guard let v = displayValue, v.isFinite else { return ("—", "") }
-        let formatted = String(format: "%.\(sensor.decimals)f", v)
-        if let dotIdx = formatted.firstIndex(of: ".") {
-            return (String(formatted[..<dotIdx]), String(formatted[dotIdx...]))
-        }
-        return (formatted, "")
+    private var formattedValue: String {
+        guard let v = displayValue, v.isFinite else { return "—" }
+        return String(format: "%.\(decimals)f", v)
     }
 
-    private var endMinLabel: String { String(format: "%.0f", range.lowerBound) }
-    private var endMaxLabel: String { String(format: "%.0f", range.upperBound) }
+    private var endMinLabel: String {
+        formatBound(range.lowerBound)
+    }
+
+    private var endMaxLabel: String {
+        formatBound(range.upperBound)
+    }
+
+    private func formatBound(_ v: Double) -> String {
+        if abs(v.rounded() - v) < 0.05 {
+            return String(format: "%.0f", v)
+        }
+        return String(format: "%.1f", v)
+    }
+
+    private var tileMinHeight: CGFloat {
+        let base: CGFloat
+        switch widget.style {
+        case .heroArc: base = isCompact ? 154 : 186
+        case .arc: base = isCompact ? 148 : 176
+        case .sparkline: base = isCompact ? 132 : 162
+        case .bar: base = isCompact ? 118 : 132
+        case .number: base = isCompact ? 114 : 132
+        }
+        return widget.spanRows > 1 ? base * 1.48 : base
+    }
 
     var body: some View {
-        let primaryInk: Color = useMeshSurface ? Color(dcfString: "#f4f4f2") : palette.ink
-        let secondaryInk: Color = useMeshSurface ? Color(dcfString: "#c4c5ca") : palette.ink2
-        let dimInk: Color = useMeshSurface ? Color(dcfString: "#8b8c92") : palette.ink3
+        let isN = palette.driveMode == .n
+        let shape = PulseCardShape(isChamfered: isN, cornerRadius: cornerRadius)
+        let borderColor: Color = {
+            if statusLevel == .critical { return palette.danger.opacity(0.65) }
+            if statusLevel == .caution { return palette.warning.opacity(0.55) }
+            return palette.glassEdge
+        }()
 
         ZStack(alignment: .topTrailing) {
-            Group {
-                switch widget.style {
-                case .heroArc:
-                    heroContent(primaryInk: primaryInk, secondaryInk: secondaryInk, dimInk: dimInk)
-                case .arc:
-                    arcTile(primaryInk: primaryInk, secondaryInk: secondaryInk)
-                case .bar:
-                    barTile(primaryInk: primaryInk, secondaryInk: secondaryInk, dimInk: dimInk)
-                case .number:
-                    statTile(primaryInk: primaryInk, secondaryInk: secondaryInk, dimInk: dimInk)
-                case .sparkline:
-                    sparklineTile(primaryInk: primaryInk, secondaryInk: secondaryInk, dimInk: dimInk)
-                }
-            }
-            .padding(useMeshSurface ? DCFSpacing.xl : DCFSpacing.cardPad)
-            .frame(maxWidth: .infinity, minHeight: widget.style == .heroArc ? 236 : 148, alignment: .leading)
-            .background {
-                if useMeshSurface {
-                    AldrinMeshBackground(palette: palette, isDanger: statusLevel == .critical)
-                        .clipShape(RoundedRectangle(cornerRadius: DCFRadius.lg, style: .continuous))
-                } else {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(palette.surface)
-                }
-            }
+            VStack(alignment: .leading, spacing: 8) {
+                tileHeader
 
+                Group {
+                    switch widget.style {
+                    case .heroArc, .arc:
+                        horseshoeArcContent
+                    case .bar:
+                        barContent
+                    case .number:
+                        digitalContent
+                    case .sparkline:
+                        sparklineContent
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if isCustomising {
+                    customiseControlsRow
+                }
+            }
+            .padding(isCompact ? 12 : 14)
+            .frame(maxWidth: .infinity, minHeight: tileMinHeight, alignment: .topLeading)
+            .background {
+                if palette.glassBlur {
+                    shape
+                        .fill(palette.glassFill)
+                        .background(
+                            shape.fill(palette.isDark ? Material.ultraThinMaterial : Material.regularMaterial)
+                                .opacity(palette.isDark ? 0.52 : 0.72)
+                        )
+                } else {
+                    shape.fill(palette.surface)
+                }
+            }
+            .overlay(shape.stroke(borderColor, lineWidth: 0.9))
+            .overlay {
+                if isN {
+                    nCornerAccentOverlay
+                }
+            }
+            .clipShape(shape)
+        }
+        .contentShape(shape)
+        .onTapGesture {
             if isCustomising {
-                DCFIconButton(
-                    systemName: "pencil",
-                    accessibilityLabelText: "Edit \(labelTitle)",
-                    palette: palette,
-                    usesActionFill: true,
-                    action: onEdit
-                )
-                .padding(DCFSpacing.sm)
+                AldrinHaptics.tap()
+                onEdit()
             } else if let onDrillDown {
-                DCFIconButton(
-                    systemName: "arrow.up.right",
-                    accessibilityLabelText: "Open \(labelTitle) details",
-                    palette: palette,
-                    usesActionFill: useMeshSurface,
-                    action: onDrillDown
-                )
-                .padding(DCFSpacing.md)
+                AldrinHaptics.tap()
+                onDrillDown()
             }
         }
         .animation(smoothGauges ? DCFMotion.fast(reduceMotion: reduceMotion) : nil, value: normalizedProgress)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(sensor.name)
-        .accessibilityValue("\(splitParts.whole)\(splitParts.fraction) \(unitLabel)")
+        .accessibilityValue("\(formattedValue) \(unitLabel)")
     }
 
-    // MARK: - Hero Metric Card (`a-mesh.a-k-hero` + `DotMatrixText`)
+    // MARK: - Header & N Accents
 
-    private func heroContent(primaryInk: Color, secondaryInk: Color, dimInk: Color) -> some View {
-        VStack(alignment: .leading, spacing: DCFSpacing.sm) {
-            HStack(spacing: DCFSpacing.xs) {
-                Circle()
-                    .fill(markColor)
-                    .frame(width: 7, height: 7)
-                Text(labelTitle)
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(secondaryInk)
-                Spacer()
-                if statusLevel != .normal {
-                    DiagnosticBadge(
-                        title: statusLevel == .critical ? "Critical" : "Caution",
-                        icon: statusLevel == .critical ? "exclamationmark.octagon" : "exclamationmark.triangle",
-                        color: markColor,
-                        foregroundColor: primaryInk
-                    )
-                    .padding(.trailing, (isCustomising || onDrillDown != nil) ? 44 : 0)
-                } else if widget.showPeak, let peak = displayPeak {
-                    Text("Peak \(String(format: "%.\(sensor.decimals)f", peak)) \(unitLabel)")
-                        .font(DCFTypography.label)
+    private var tileHeader: some View {
+        HStack(spacing: 4) {
+            Text(labelTitle)
+                .font(DCFTypography.urbanist(isCompact ? 11.5 : 13, weight: .regular))
+                .foregroundStyle(palette.ink2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+            Spacer(minLength: 4)
+
+            if isCustomising {
+                EmptyView()
+            } else if widget.style == .sparkline {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.ink3)
+                    Text(displayValue == nil ? "—" : "\(formattedValue)\(unitLabel.isEmpty ? "" : " \(unitLabel)")")
+                        .font(DCFTypography.urbanist(12, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(secondaryInk)
-                        .padding(.trailing, (isCustomising || onDrillDown != nil) ? 48 : 0)
+                        .foregroundStyle(displayValue == nil ? palette.ink3 : palette.ink)
                 }
+            } else {
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.ink3)
             }
-
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                if useMeshSurface, displayValue != nil {
-                    DotMatrixText(
-                        text: splitParts.whole,
-                        fontSize: 72,
-                        color: statusLevel == .critical ? palette.danger : primaryInk
-                    )
-                    .aldrinNumericTransition()
-                } else {
-                    Text(splitParts.whole)
-                        .font(DCFTypography.heroNumeral)
-                        .monospacedDigit()
-                        .foregroundStyle(statusLevel == .normal ? primaryInk : markColor)
-                        .opacity(displayValue == nil ? 0.55 : 1.0)
-                        .aldrinNumericTransition()
-                }
-
-                if !splitParts.fraction.isEmpty {
-                    Text(splitParts.fraction)
-                        .font(DCFTypography.urbanist(24, weight: .light))
-                        .monospacedDigit()
-                        .foregroundStyle(primaryInk.opacity(0.60))
-                }
-                if !unitLabel.isEmpty {
-                    Text(" \(unitLabel)")
-                        .font(DCFTypography.heroUnit)
-                        .foregroundStyle(secondaryInk)
-                }
-            }
-
-            // Instrument strip inside dark seat (a-k-hero__seat)
-            VStack(spacing: 4) {
-                if history.count >= 2 {
-                    HeroSparklineSeat(
-                        values: history.map { sensor.displayValue($0, unitSystem: unitSystem) },
-                        range: range,
-                        lineColor: primaryInk,
-                        highlightColor: markColor
-                    )
-                    .frame(height: 44)
-                } else {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(useMeshSurface ? 0.14 : 0.08)).frame(height: 2)
-                            Capsule()
-                                .fill(markColor)
-                                .frame(width: max(6, geo.size.width * normalizedProgress), height: 3)
-                        }
-                    }
-                    .frame(height: 10)
-                }
-
-                HStack {
-                    Text(endMinLabel)
-                    Spacer()
-                    Text(endMaxLabel)
-                }
-                .font(DCFTypography.label)
-                .foregroundStyle(dimInk)
-            }
-            .padding(DCFSpacing.sm)
-            .background(
-                useMeshSurface ? Color.black.opacity(0.34) : palette.glassWell,
-                in: RoundedRectangle(cornerRadius: DCFRadius.sm, style: .continuous)
-            )
         }
     }
 
-    // MARK: - Thin Arc Plate (`a-arc`)
-
-    private func arcTile(primaryInk: Color, secondaryInk: Color) -> some View {
-        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
-            HStack {
-                Text(labelTitle)
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(secondaryInk)
-                Spacer()
-                if statusLevel != .normal {
-                    Circle().fill(markColor).frame(width: 7, height: 7)
+    private var nCornerAccentOverlay: some View {
+        GeometryReader { geo in
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: 2, y: 14))
+                    p.addLine(to: CGPoint(x: 14, y: 2))
                 }
+                .stroke(Color(dcfString: "#1d6fe8"), style: StrokeStyle(lineWidth: 2, lineCap: .square))
+
+                Path { p in
+                    let w = geo.size.width
+                    let h = geo.size.height
+                    p.move(to: CGPoint(x: w - 14, y: h - 2))
+                    p.addLine(to: CGPoint(x: w - 2, y: h - 14))
+                }
+                .stroke(Color(dcfString: "#e11d48"), style: StrokeStyle(lineWidth: 2, lineCap: .square))
             }
+        }
+        .allowsHitTesting(false)
+    }
 
+    private var customiseControlsRow: some View {
+        HStack(spacing: 10) {
+            Spacer()
+            if let onMoveBack {
+                customiseCircleButton(systemName: "chevron.left", label: "Move earlier", action: onMoveBack)
+            }
+            customiseCircleButton(systemName: "pencil", label: "Edit \(labelTitle)", action: onEdit)
+            if let onMoveForward {
+                customiseCircleButton(systemName: "chevron.right", label: "Move later", action: onMoveForward)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func customiseCircleButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            AldrinHaptics.tap()
+            action()
+        } label: {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.ink)
+                .frame(width: 30, height: 30)
+                .background(
+                    Circle()
+                        .fill(palette.isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: - Style 1 & 2: Horseshoe Arc / Dial (`01-dash-n-track.png`)
+
+    private var horseshoeArcContent: some View {
+        let size: CGFloat = widget.style == .heroArc && !isCompact ? 116 : (isCompact ? 90 : 104)
+        return VStack(spacing: 2) {
             Spacer(minLength: 0)
+            ZStack {
+                HorseshoeTrackCanvas(
+                    progress: normalizedProgress,
+                    hasValue: displayValue != nil,
+                    cautionStart: cautionFractionStart,
+                    cautionLowEnd: cautionLowFractionEnd,
+                    trackColor: palette.isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.11),
+                    tickColor: palette.ink3.opacity(0.55),
+                    accentColor: markColor,
+                    dangerColor: palette.danger,
+                    showTicks: palette.driveMode != .eco || widget.style == .heroArc
+                )
+                .frame(width: size, height: size)
 
-            ZStack(alignment: .bottom) {
-                ZStack {
-                    ThinArcShape(startAngle: .degrees(180), endAngle: .degrees(360))
-                        .stroke(palette.line, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    ThinArcShape(startAngle: .degrees(180), endAngle: .degrees(180 + 180 * normalizedProgress))
-                        .stroke(markColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                }
-                .frame(width: 108, height: 108)
-                .offset(y: 44)
-                .frame(width: 112, height: 64, alignment: .top)
-                .clipped()
-
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(splitParts.whole)
-                        .font(DCFTypography.cardNumeral)
+                VStack(spacing: 1) {
+                    Text(formattedValue)
+                        .font(DCFTypography.urbanist(displayValue == nil ? 20 : (isCompact ? 21 : 25), weight: .regular))
                         .monospacedDigit()
-                        .foregroundStyle(primaryInk)
+                        .foregroundStyle(displayValue == nil ? palette.ink3 : (statusLevel == .normal ? palette.ink : markColor))
                         .aldrinNumericTransition()
-                    if !splitParts.fraction.isEmpty {
-                        Text(splitParts.fraction)
-                            .font(DCFTypography.rowNumeral)
-                            .monospacedDigit()
-                            .foregroundStyle(primaryInk.opacity(0.60))
+                    if displayValue != nil && !unitLabel.isEmpty {
+                        Text(unitLabel)
+                            .font(DCFTypography.urbanist(10.5, weight: .regular))
+                            .foregroundStyle(palette.ink2)
                     }
-                    Text(" \(unitLabel)")
-                        .font(DCFTypography.label)
-                        .foregroundStyle(secondaryInk)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
-            Spacer(minLength: 0)
+
             HStack {
                 Text(endMinLabel)
                 Spacer()
+                if widget.showPeak, let peak = displayPeak {
+                    Text("Pk \(formatBound(peak))")
+                }
+                Spacer()
                 Text(endMaxLabel)
             }
-            .font(DCFTypography.label)
+            .font(DCFTypography.urbanist(10.5, weight: .regular))
+            .monospacedDigit()
             .foregroundStyle(palette.ink3)
+            .padding(.horizontal, 6)
         }
     }
 
-    // MARK: - Thin Readout Bar (`a-readout`)
+    // MARK: - Style 3: Bar (`01-dash-n-track.png` / `01-dash-page7.png`)
 
-    private func barTile(primaryInk: Color, secondaryInk: Color, dimInk: Color) -> some View {
-        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
-            HStack {
-                Text(labelTitle)
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(secondaryInk)
-                Spacer()
-                if widget.showPeak, let peak = displayPeak {
-                    Text("Peak \(String(format: "%.\(sensor.decimals)f", peak))")
-                        .font(DCFTypography.label)
-                        .monospacedDigit()
-                        .foregroundStyle(dimInk)
-                }
-            }
-
+    private var barContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Spacer(minLength: 0)
 
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(splitParts.whole)
-                    .font(DCFTypography.cardNumeral)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(formattedValue)
+                    .font(DCFTypography.urbanist(displayValue == nil ? 22 : (isCompact ? 22 : 28), weight: .light))
                     .monospacedDigit()
-                    .foregroundStyle(primaryInk)
+                    .foregroundStyle(displayValue == nil ? palette.ink3 : (statusLevel == .normal ? palette.ink : markColor))
                     .aldrinNumericTransition()
-                if !splitParts.fraction.isEmpty {
-                    Text(splitParts.fraction)
-                        .font(DCFTypography.rowNumeral)
-                        .foregroundStyle(primaryInk.opacity(0.60))
+                if displayValue != nil && !unitLabel.isEmpty {
+                    Text(unitLabel)
+                        .font(DCFTypography.urbanist(12, weight: .regular))
+                        .foregroundStyle(palette.ink2)
                 }
-                Text(" \(unitLabel)")
-                    .font(DCFTypography.label)
-                    .foregroundStyle(secondaryInk)
+                Spacer()
+                if widget.showPeak, let peak = displayPeak {
+                    Text("Peak \(formatBound(peak))")
+                        .font(DCFTypography.urbanist(11, weight: .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.ink3)
+                }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.75)
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(palette.line).frame(height: 1.5)
+            if palette.driveMode == .n {
+                nSegmentedBar
+            } else {
+                continuousBar
+            }
+        }
+    }
+
+    private var continuousBar: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.09))
+                    .frame(height: 8)
+
+                if displayValue != nil {
                     Capsule()
                         .fill(markColor)
-                        .frame(width: max(4, geo.size.width * normalizedProgress), height: 2.5)
+                        .frame(width: max(8, w * normalizedProgress), height: 8)
+                }
+
+                if let cStart = cautionFractionStart {
+                    Rectangle()
+                        .fill(palette.danger.opacity(0.85))
+                        .frame(width: 2.5, height: 14)
+                        .offset(x: min(w - 3, max(0, w * cStart)))
                 }
             }
-            .frame(height: 6)
-
-            HStack {
-                Text(endMinLabel)
-                Spacer()
-                Text(endMaxLabel)
-            }
-            .font(DCFTypography.label)
-            .foregroundStyle(dimInk)
         }
+        .frame(height: 14)
     }
 
-    // MARK: - Stat Plate (`a-k-stat`)
-
-    private func statTile(primaryInk: Color, secondaryInk: Color, dimInk: Color) -> some View {
-        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
-            HStack {
-                Text(labelTitle)
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(secondaryInk)
-                Spacer()
-                if statusLevel != .normal {
-                    Circle().fill(markColor).frame(width: 7, height: 7)
-                }
+    private var nSegmentedBar: some View {
+        let count = widget.span > 1 ? 30 : 20
+        let lit = displayValue == nil ? 0 : Int((normalizedProgress * Double(count)).rounded(.up))
+        let dangerThreshold = cautionFractionStart.map { Int(($0 * Double(count)).rounded(.down)) } ?? (count - 3)
+        return HStack(spacing: 3) {
+            ForEach(0..<count, id: \.self) { i in
+                let isDangerTick = (i == dangerThreshold)
+                let fill: Color = {
+                    if isDangerTick && i >= lit {
+                        return palette.danger.opacity(0.85)
+                    }
+                    if i < lit {
+                        return i >= dangerThreshold ? palette.danger : markColor
+                    }
+                    return palette.isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.09)
+                }()
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(fill)
+                    .frame(height: isDangerTick ? 16 : 11)
             }
+        }
+        .frame(height: 16)
+    }
+
+    // MARK: - Style 4: Digital KPI (`01-dash-n-track.png` / `01-dash-engine.png`)
+
+    private var digitalContent: some View {
+        VStack(alignment: .leading, spacing: 4) {
             Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(splitParts.whole)
-                    .font(DCFTypography.cardNumeral)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(formattedValue)
+                    .font(DCFTypography.urbanist(displayValue == nil ? 22 : (isCompact ? 22 : 30), weight: .light))
                     .monospacedDigit()
-                    .foregroundStyle(statusLevel == .normal ? primaryInk : markColor)
+                    .foregroundStyle(displayValue == nil ? palette.ink3 : (statusLevel == .normal ? palette.ink : markColor))
                     .aldrinNumericTransition()
-                if !splitParts.fraction.isEmpty {
-                    Text(splitParts.fraction)
-                        .font(DCFTypography.rowNumeral)
-                        .foregroundStyle(primaryInk.opacity(0.60))
-                }
-                if !unitLabel.isEmpty {
-                    Text(" \(unitLabel)")
-                        .font(DCFTypography.label)
-                        .foregroundStyle(secondaryInk)
+                if displayValue != nil && !unitLabel.isEmpty {
+                    Text(unitLabel)
+                        .font(DCFTypography.urbanist(12, weight: .regular))
+                        .foregroundStyle(palette.ink2)
                 }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.75)
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(palette.line).frame(height: 1)
-                    Circle()
-                        .fill(markColor)
-                        .frame(width: 6, height: 6)
-                        .offset(x: max(0, min(geo.size.width - 6, (geo.size.width - 6) * normalizedProgress)))
-                }
+            if widget.showPeak, let peak = displayPeak {
+                Text("Peak \(formatBound(peak))")
+                    .font(DCFTypography.urbanist(10.5, weight: .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.ink3)
             }
-            .frame(height: 8)
-
-            HStack {
-                Text(endMinLabel)
-                Spacer()
-                if widget.showPeak, let peak = displayPeak {
-                    Text("Peak \(String(format: "%.\(sensor.decimals)f", peak))")
-                } else {
-                    Text(endMaxLabel)
-                }
-            }
-            .font(DCFTypography.label)
-            .foregroundStyle(dimInk)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Thin Sparkline Plate (`1.5px` stroke, no axes, value beside graphic)
+    // MARK: - Style 5: Sparkline Graph (`01-dash-engine.png`)
 
-    private func sparklineTile(primaryInk: Color, secondaryInk: Color, dimInk: Color) -> some View {
-        VStack(alignment: .leading, spacing: DCFSpacing.xs) {
-            HStack {
-                Text(labelTitle)
-                    .font(DCFTypography.cardTitle)
-                    .foregroundStyle(secondaryInk)
-                Spacer()
-                Text("\(splitParts.whole)\(splitParts.fraction) \(unitLabel)")
-                    .font(DCFTypography.rowNumeral)
-                    .monospacedDigit()
-                    .foregroundStyle(primaryInk)
+    private var sparklineContent: some View {
+        let converted = history.map { sensor.displayValue($0, unitSystem: unitSystem) }
+        return ZStack {
+            VStack(spacing: 14) {
+                ForEach(0..<4, id: \.self) { _ in
+                    Rectangle()
+                        .fill(palette.isDark ? Color.white.opacity(0.04) : Color.black.opacity(0.05))
+                        .frame(height: 1)
+                }
             }
 
-            HeroSparklineSeat(
-                values: history.map { sensor.displayValue($0, unitSystem: unitSystem) },
-                range: range,
-                lineColor: primaryInk,
-                highlightColor: markColor
-            )
-            .frame(height: 52)
-
-            HStack {
-                Text(endMinLabel)
-                Spacer()
-                Text(endMaxLabel)
+            if converted.count < 2 {
+                Text("Waiting for data")
+                    .font(DCFTypography.urbanist(12.5, weight: .regular))
+                    .foregroundStyle(palette.ink3)
+            } else {
+                HeroSparklineSeat(
+                    values: converted,
+                    range: range,
+                    lineColor: markColor,
+                    highlightColor: markColor
+                )
+                .frame(minHeight: 54)
             }
-            .font(DCFTypography.label)
-            .foregroundStyle(dimInk)
         }
+        .frame(minHeight: 62)
     }
 }
 
-private struct ThinArcShape: Shape {
-    var startAngle: Angle
-    var endAngle: Angle
+private struct HorseshoeTrackCanvas: View {
+    let progress: Double
+    let hasValue: Bool
+    let cautionStart: Double?
+    let cautionLowEnd: Double?
+    let trackColor: Color
+    let tickColor: Color
+    let accentColor: Color
+    let dangerColor: Color
+    let showTicks: Bool
 
-    var animatableData: Double {
-        get { endAngle.degrees }
-        set { endAngle = .degrees(newValue) }
-    }
+    var body: some View {
+        Canvas { ctx, size in
+            let startDeg = 135.0
+            let sweepDeg = 270.0
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) * 0.42
 
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let center = CGPoint(x: rect.midX, y: rect.maxY - 4)
-        let radius = min(rect.width, rect.height * 2) / 2 - 4
-        path.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
-        return path
+            func arcPath(from frac0: Double, to frac1: Double, r: CGFloat = radius) -> Path {
+                var p = Path()
+                p.addArc(
+                    center: center,
+                    radius: r,
+                    startAngle: .degrees(startDeg + sweepDeg * frac0),
+                    endAngle: .degrees(startDeg + sweepDeg * frac1),
+                    clockwise: false
+                )
+                return p
+            }
+
+            // Main background horseshoe
+            ctx.stroke(arcPath(from: 0, to: 1), with: .color(trackColor), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+
+            // Optional radial ticks (matching Sport / Normal dials)
+            if showTicks {
+                let tickCount = 12
+                for i in 0...tickCount {
+                    let t = Double(i) / Double(tickCount)
+                    let deg = startDeg + sweepDeg * t
+                    let rad = deg * .pi / 180.0
+                    let outerR = radius - 6
+                    let innerR = i.isMultiple(of: 2) ? outerR - 5.5 : outerR - 3
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: center.x + cos(rad) * innerR, y: center.y + sin(rad) * innerR))
+                    tick.addLine(to: CGPoint(x: center.x + cos(rad) * outerR, y: center.y + sin(rad) * outerR))
+                    ctx.stroke(tick, with: .color(tickColor), lineWidth: i.isMultiple(of: 2) ? 1.1 : 0.75)
+                }
+            }
+
+            // Red zone arc on outer rim (critical/caution zone)
+            if let cStart = cautionStart, cStart < 0.99 {
+                ctx.stroke(
+                    arcPath(from: cStart, to: 1, r: radius + 4.5),
+                    with: .color(dangerColor.opacity(0.8)),
+                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
+                )
+            }
+            if let cLow = cautionLowEnd, cLow > 0.01 {
+                ctx.stroke(
+                    arcPath(from: 0, to: cLow, r: radius + 4.5),
+                    with: .color(dangerColor.opacity(0.8)),
+                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
+                )
+            }
+
+            // Active value sweep + small pointer tick
+            if hasValue {
+                ctx.stroke(
+                    arcPath(from: 0, to: max(0.02, progress)),
+                    with: .color(accentColor),
+                    style: StrokeStyle(lineWidth: 5, lineCap: .round)
+                )
+                let deg = startDeg + sweepDeg * progress
+                let rad = deg * .pi / 180.0
+                let p0 = CGPoint(x: center.x + cos(rad) * (radius - 7), y: center.y + sin(rad) * (radius - 7))
+                let p1 = CGPoint(x: center.x + cos(rad) * (radius + 3), y: center.y + sin(rad) * (radius + 3))
+                var needle = Path()
+                needle.move(to: p0)
+                needle.addLine(to: p1)
+                ctx.stroke(needle, with: .color(accentColor), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
+            } else {
+                // Subtle rest needle tick at zero
+                let deg = startDeg
+                let rad = deg * .pi / 180.0
+                let p0 = CGPoint(x: center.x + cos(rad) * (radius - 4), y: center.y + sin(rad) * (radius - 4))
+                let p1 = CGPoint(x: center.x + cos(rad) * (radius + 4), y: center.y + sin(rad) * (radius + 4))
+                var restTick = Path()
+                restTick.move(to: p0)
+                restTick.addLine(to: p1)
+                ctx.stroke(restTick, with: .color(accentColor.opacity(0.70)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+        }
     }
 }
 
@@ -470,7 +590,7 @@ private struct HeroSparklineSeat: View {
                         path.addLine(to: pt)
                     }
                 }
-                .stroke(lineColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                .stroke(lineColor, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
                 if let last = points.last {
                     Circle()

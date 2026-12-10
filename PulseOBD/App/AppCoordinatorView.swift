@@ -10,93 +10,162 @@ struct AppCoordinatorView: View {
     @ObservedObject var metricKitObserver: MetricKitObserver
 
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab = 0
+    @Environment(\.colorScheme) private var systemColorScheme
+    @State private var selectedSection: PulseNavSection = .dashboard
+    @State private var showDrawer = false
+    @State private var showDriveModePicker = false
+    @State private var showVehicleStatus = false
+    @State private var showDriveView = false
     @State private var flashPhase = false
 
     private var palette: DCFPalette {
         DCFPalette.palette(
             for: session.config.theme.appearanceMode,
-            signalChoice: session.config.theme.activeSignal
+            signalChoice: session.config.theme.activeSignal,
+            driveMode: session.config.theme.activeDriveMode,
+            glassBlur: session.config.theme.isGlassBlurEnabled,
+            systemColorScheme: systemColorScheme
         )
     }
 
-    private var hasActiveFault: Bool {
-        !session.activeAnomalies.isEmpty
-            || session.baselineAlerts.contains(where: { $0.tier == .urgent || $0.tier == .attention })
-    }
-
-    private var dockItems: [AldrinMobileDock.Item] {
-        let faultOnVehicle = !session.dtcs.isEmpty
-        let faultOnDash = hasActiveFault && !faultOnVehicle
-        let tripNotice = !faultOnDash && !faultOnVehicle && session.recoveredAlertBanner != nil
-
-        return [
-            AldrinMobileDock.Item(
-                id: 0,
-                systemName: "gauge.with.dots.needle.67percent",
-                accessibilityTitle: faultOnDash ? "Dashboard, active alert" : "Dashboard",
-                statusTone: faultOnDash ? .danger : nil
-            ),
-            AldrinMobileDock.Item(
-                id: 1,
-                systemName: "waveform.path.ecg",
-                accessibilityTitle: tripNotice ? "Trips, recovered session" : "Trips",
-                statusTone: tripNotice ? .signal : nil
-            ),
-            AldrinMobileDock.Item(
-                id: 2,
-                systemName: "car.side",
-                accessibilityTitle: faultOnVehicle ? "Car health, trouble codes present" : "Car health",
-                statusTone: faultOnVehicle ? .danger : nil
-            ),
-            AldrinMobileDock.Item(
-                id: 3,
-                systemName: "slider.horizontal.3",
-                accessibilityTitle: "Settings",
-                statusTone: nil
-            )
-        ]
-    }
-
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                if session.config.theme.shiftLight && selectedTab == 0 {
-                    shiftLightBar
-                }
+        NavigationStack {
+            ZStack(alignment: .leading) {
+                PulseModeBackdrop(
+                    mode: session.config.theme.activeDriveMode,
+                    isDark: palette.isDark,
+                    elantraNBranding: session.config.theme.isElantraNBrandingEnabled
+                )
 
-                Group {
-                    switch selectedTab {
-                    case 0:
-                        DashboardView(publisher: publisher, replayController: replayController, palette: palette)
-                    case 1:
-                        TripsView(tripRepository: tripRepository, replayController: replayController, palette: palette)
-                    case 2:
-                        VehicleView(publisher: publisher, palette: palette)
-                    default:
-                        SettingsView(tripRepository: tripRepository, metricKitObserver: metricKitObserver, palette: palette)
+                VStack(spacing: 0) {
+                    if session.config.theme.shiftLight && selectedSection == .dashboard && session.lifecycleState.isLiveOrSimulated {
+                        shiftLightBar
                     }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
 
-            AldrinMobileDock(
-                items: dockItems,
-                selectedIndex: $selectedTab,
-                palette: palette
+                    PulsePersistentHeader(
+                        title: selectedSection == .dashboard ? nil : selectedSection.rawValue,
+                        lifecycleState: session.lifecycleState,
+                        driveMode: session.config.theme.activeDriveMode,
+                        elantraNBranding: session.config.theme.isElantraNBrandingEnabled,
+                        palette: palette,
+                        onOpenDrawer: {
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
+                                showDrawer = true
+                            }
+                        },
+                        onTapMode: { showDriveModePicker = true },
+                        onTapStatus: { selectedSection = .connection },
+                        onTapFullscreen: selectedSection == .dashboard ? { showDriveView = true } : nil
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+
+                    Group {
+                        switch selectedSection {
+                        case .dashboard:
+                            DashboardView(
+                                publisher: publisher,
+                                replayController: replayController,
+                                palette: palette,
+                                onOpenSensorInGraphs: { sid in
+                                    var list = session.config.activeLiveGraphSeriesIds
+                                    if !list.contains(sid) {
+                                        list.append(sid)
+                                        session.config.liveGraphSeriesIds = list
+                                    }
+                                    selectedSection = .liveGraphs
+                                }
+                            )
+                        case .liveData:
+                            LiveDataView(
+                                publisher: publisher,
+                                palette: palette,
+                                onOpenSensorInGraphs: { sid in
+                                    var list = session.config.activeLiveGraphSeriesIds
+                                    if !list.contains(sid) {
+                                        list.append(sid)
+                                        session.config.liveGraphSeriesIds = list
+                                    }
+                                    selectedSection = .liveGraphs
+                                }
+                            )
+                        case .liveGraphs:
+                            LiveGraphsView(publisher: publisher, palette: palette)
+                        case .trips:
+                            TripsView(tripRepository: tripRepository, replayController: replayController, palette: palette)
+                        case .alerts:
+                            AlertsView(palette: palette)
+                        case .customPids:
+                            CustomPidsView(palette: palette)
+                        case .connection:
+                            ConnectionSheetView(
+                                bleManager: bleManager,
+                                tripRepository: tripRepository,
+                                palette: palette,
+                                isEmbedded: true
+                            )
+                        case .settings:
+                            SettingsView(
+                                tripRepository: tripRepository,
+                                metricKitObserver: metricKitObserver,
+                                palette: palette
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                PulseDrawerOverlay(
+                    isPresented: $showDrawer,
+                    selectedSection: $selectedSection,
+                    lifecycleState: session.lifecycleState,
+                    driveMode: session.config.theme.activeDriveMode,
+                    elantraNBranding: session.config.theme.isElantraNBrandingEnabled,
+                    palette: palette,
+                    onOpenVehicleStatus: { showVehicleStatus = true },
+                    onOpenConnection: { selectedSection = .connection }
+                )
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .gesture(
+                DragGesture(minimumDistance: 24)
+                    .onEnded { val in
+                        if val.startLocation.x < 36 && val.translation.width > 56 {
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
+                                showDrawer = true
+                            }
+                        } else if showDrawer && val.translation.width < -56 {
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.25)) {
+                                showDrawer = false
+                            }
+                        }
+                    }
             )
-            .padding(.bottom, DCFSpacing.md)
+            .navigationDestination(isPresented: $showVehicleStatus) {
+                Car3DView(publisher: publisher, palette: palette)
+                    .environmentObject(session)
+            }
         }
-        .background(palette.bg.ignoresSafeArea())
-        .preferredColorScheme(session.config.theme.appearanceMode.colorScheme)
-        .tint(palette.signalMark)
+        .preferredColorScheme(session.config.theme.appearanceMode.preferredColorScheme)
+        .tint(palette.ink)
         .environmentObject(session)
+        .sheet(isPresented: $showDriveModePicker) {
+            PulseDriveModePickerSheet(palette: palette)
+                .environmentObject(session)
+        }
         .sheet(isPresented: $session.isShowingConnectionSheet) {
             ConnectionSheetView(bleManager: bleManager, tripRepository: tripRepository, palette: palette)
                 .environmentObject(session)
         }
+        .fullScreenCover(isPresented: $showDriveView) {
+            PulseDriveView(publisher: publisher, palette: palette)
+                .environmentObject(session)
+        }
         .task {
             await session.performStartupRecovery()
+            if session.config.theme.shouldOpenInDriveView {
+                showDriveView = true
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -132,7 +201,7 @@ struct AppCoordinatorView: View {
             ForEach(0..<ledCount, id: \.self) { i in
                 let isLit = session.isAtShiftPoint ? flashPhase : (i < activeCount)
                 let color: Color = {
-                    if i < 8 { return palette.signalMark }
+                    if i < 8 { return palette.accent }
                     if i < 13 { return palette.warning }
                     return palette.danger
                 }()
@@ -141,9 +210,8 @@ struct AppCoordinatorView: View {
                     .frame(height: 3)
             }
         }
-        .padding(.horizontal, DCFSpacing.outerMargin)
-        .padding(.vertical, DCFSpacing.xs)
-        .background(palette.bg)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
         .accessibilityHidden(true)
     }
 
