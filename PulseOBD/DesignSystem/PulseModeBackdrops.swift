@@ -201,7 +201,14 @@ struct PulseModeBackdrop: View {
 
         let roadColor = isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
         ctx.stroke(circuit, with: .color(roadColor), style: StrokeStyle(lineWidth: 22, lineCap: .round, lineJoin: .round))
-        ctx.stroke(circuit, with: .color(nRed.opacity(0.75)), style: StrokeStyle(lineWidth: 20, lineCap: .butt, dash: [5, 7]))
+
+        // Corner apex curbs (trimmed to curved braking/apex zones rather than straights)
+        let curbRanges: [(CGFloat, CGFloat)] = [(0.11, 0.24), (0.37, 0.50), (0.68, 0.83)]
+        for (t0, t1) in curbRanges {
+            let trimmed = circuit.trimmedPath(from: t0, to: t1)
+            ctx.stroke(trimmed, with: .color(nRed.opacity(0.85)), style: StrokeStyle(lineWidth: 20, lineCap: .butt, dash: [5, 7]))
+        }
+
         ctx.stroke(circuit, with: .color((isDark ? Color.white : Color.black).opacity(0.18)), style: StrokeStyle(lineWidth: 16, lineCap: .round, lineJoin: .round))
         ctx.stroke(circuit, with: .color(nBlue.opacity(isDark ? 0.90 : 0.82)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
     }

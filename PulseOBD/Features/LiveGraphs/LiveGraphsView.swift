@@ -68,24 +68,24 @@ struct LiveGraphsView: View {
                             .foregroundStyle(palette.ink2)
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
+                            HStack(spacing: 6) {
                                 ForEach(activeSeriesIds, id: \.self) { sid in
                                     if let sensor = session.sensor(for: sid) {
-                                        HStack(spacing: 8) {
+                                        HStack(spacing: 6) {
                                             Text(sensor.shortLabel)
                                             Button {
                                                 AldrinHaptics.tap()
                                                 removeSeries(sid)
                                             } label: {
                                                 Image(systemName: "xmark")
-                                                    .font(.system(size: 11, weight: .medium))
+                                                    .font(.system(size: 10, weight: .medium))
                                             }
                                             .buttonStyle(.plain)
                                         }
-                                        .font(DCFTypography.urbanist(13, weight: .regular))
+                                        .font(DCFTypography.urbanist(12.5, weight: .regular))
                                         .foregroundStyle(palette.ink)
-                                        .padding(.horizontal, 14)
-                                        .frame(height: 36)
+                                        .padding(.horizontal, 11)
+                                        .frame(height: 34)
                                         .background(Capsule().fill(palette.surface2))
                                         .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
                                     }
@@ -95,14 +95,14 @@ struct LiveGraphsView: View {
                                     AldrinHaptics.tap()
                                     showAddSeries = true
                                 } label: {
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 5) {
                                         Image(systemName: "plus")
                                         Text("Add")
                                     }
-                                    .font(DCFTypography.urbanist(13, weight: .medium))
+                                    .font(DCFTypography.urbanist(12.5, weight: .medium))
                                     .foregroundStyle(palette.ink)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 36)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 34)
                                     .background(Capsule().fill(palette.surface2))
                                     .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
                                 }

@@ -63,12 +63,12 @@ struct TripsView: View {
                     lastAttemptCard(attempt)
                 }
 
-                HStack {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("RECENT TRIPS")
                         .font(DCFTypography.urbanist(11, weight: .medium))
                         .tracking(1.4)
                         .foregroundStyle(palette.ink3)
-                    Spacer()
+
                     AldrinSegmentedPills(
                         options: TripFilter.allCases,
                         selection: $filter,

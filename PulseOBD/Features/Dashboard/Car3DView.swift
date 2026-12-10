@@ -110,9 +110,18 @@ struct Car3DView: View {
                         )
                         .padding(.horizontal, 24)
                     } else {
-                        ProgressView()
-                            .tint(palette.ink2)
-                            .frame(height: 270)
+                        ZStack {
+                            ElantraNSideArtwork(
+                                accentColor: palette.accent,
+                                inkColor: palette.ink,
+                                showLiveryStripe: false
+                            )
+                            .padding(.horizontal, 48)
+                            .opacity(0.65)
+                            ProgressView()
+                                .tint(palette.ink2)
+                        }
+                        .frame(height: 270)
                     }
                 }
 
@@ -186,12 +195,36 @@ struct Car3DView: View {
     }
 
     private func loadCarModel() {
-        do {
-            let loaded = try GLBSceneLoader.loadScene(named: "elantra_n")
-            setupStudioLighting(on: loaded)
-            self.scene = loaded
-        } catch {
-            self.loadError = error.localizedDescription
+        Task {
+            do {
+                let loaded = try await Task.detached(priority: .userInitiated) {
+                    let s = try GLBSceneLoader.loadScene(named: "elantra_n")
+                    // Normalize scale & center so camera frames the model cleanly regardless of source units
+                    let wrapper = SCNNode()
+                    for child in s.rootNode.childNodes {
+                        child.removeFromParentNode()
+                        wrapper.addChildNode(child)
+                    }
+                    let (bMin, bMax) = wrapper.boundingBox
+                    let extentX = bMax.x - bMin.x
+                    let extentY = bMax.y - bMin.y
+                    let extentZ = bMax.z - bMin.z
+                    let maxDim = max(0.001, max(extentX, max(extentY, extentZ)))
+                    let targetSize: Float = 3.6
+                    let scaleFactor = targetSize / maxDim
+                    let cx = (bMin.x + bMax.x) * 0.5
+                    let cy = bMin.y
+                    let cz = (bMin.z + bMax.z) * 0.5
+                    wrapper.scale = SCNVector3(scaleFactor, scaleFactor, scaleFactor)
+                    wrapper.position = SCNVector3(-cx * scaleFactor, -cy * scaleFactor, -cz * scaleFactor)
+                    s.rootNode.addChildNode(wrapper)
+                    return s
+                }.value
+                setupStudioLighting(on: loaded)
+                self.scene = loaded
+            } catch {
+                self.loadError = error.localizedDescription
+            }
         }
     }
 
