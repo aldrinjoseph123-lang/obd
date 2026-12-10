@@ -14,14 +14,17 @@ final class VisualSnapshotTests: XCTestCase {
         try FileManager.default.createDirectory(at: snapshotOutputDir, withIntermediateDirectories: true)
     }
 
-    private func makeSeededSession(tmpDir: URL) async throws -> (SessionManager, TelemetryPublisher, TripRepository, ReplayController, LiveBLEManager, MetricKitObserver, TripManifest) {
+    func testRenderAndValidateAllAndroidParityScreens() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapshotState_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+
         let ble = LiveBLEManager()
         let engine = TelemetryEngine()
         let publisher = TelemetryPublisher(engine: engine)
-        let repo = TripRepository(baseDirectory: tmpDir)
+        let repo = TripRepository(baseDirectory: tmp)
         let replay = ReplayController(telemetryEngine: engine, telemetryPublisher: publisher)
         let metricKit = MetricKitObserver()
-        let syncQueue = SyncQueueRepository(baseDirectory: tmpDir)
+        let syncQueue = SyncQueueRepository(baseDirectory: tmp)
         let notif = SafetyNotificationManager()
         let session = SessionManager(
             bleManager: ble,
@@ -76,18 +79,10 @@ final class VisualSnapshotTests: XCTestCase {
         let (manifest, _) = await recorder.finalize(status: .completed)
         await simClient.stop()
         await repo.recoverAndReload()
-        session.config.theme.appearanceMode = .opsDark
-        session.config.theme.driveMode = .eco
-        session.activePageIndex = 0
-        return (session, publisher, repo, replay, ble, metricKit, manifest)
-    }
 
-    func testSnapshot01DarkEcoDashboard() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Snap01_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
+        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
-        let (session, publisher, repo, replay, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
+        // 1. Live Dashboard in Dark + ECO Topographic Mode
         session.config.theme.appearanceMode = .opsDark
         session.config.theme.driveMode = .eco
         session.activePageIndex = 0
@@ -104,14 +99,8 @@ final class VisualSnapshotTests: XCTestCase {
             name: "01_dash_dark_eco"
         )
         assertPixelBrightness(dashEcoImg, expectDarkBackground: true, label: "Dark ECO dashboard")
-    }
 
-    func testSnapshot02LightNDashboard() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Snap02_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-
-        let (session, publisher, repo, replay, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
+        // 2. Dashboard in Light + N Mode (Chamfered corners + Page 7 + Circuit Curbs)
         session.config.theme.appearanceMode = .calmLight
         session.config.theme.driveMode = .n
         session.activePageIndex = 6
@@ -128,15 +117,11 @@ final class VisualSnapshotTests: XCTestCase {
             name: "02_dash_light_n"
         )
         assertPixelBrightness(dashLightNImg, expectDarkBackground: false, label: "Light N dashboard")
-    }
 
-    func testSnapshot03DrawerAndLiveTools() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapLive_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-
-        let (session, publisher, _, _, _, _, _) = try await makeSeededSession(tmpDir: tmp)
-        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
+        // Restore Dark + ECO for remaining screens
+        session.config.theme.appearanceMode = .opsDark
+        session.config.theme.driveMode = .eco
+        session.activePageIndex = 0
 
         // 3. Slide-Out Drawer Overlay
         let drawerImg = await renderSnapshot(
@@ -181,15 +166,6 @@ final class VisualSnapshotTests: XCTestCase {
             name: "05_livegraphs_dark_eco"
         )
         assertNonBlank(liveGraphsImg, label: "Live graphs view")
-    }
-
-    func testAlertsCustomPidsAndTripsSnapshots() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapTools_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-
-        let (session, _, repo, replay, _, _, manifest) = try await makeSeededSession(tmpDir: tmp)
-        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 6. Alerts
         let alertsImg = await renderSnapshot(
@@ -215,7 +191,7 @@ final class VisualSnapshotTests: XCTestCase {
         )
         assertNonBlank(customPidsImg, label: "Custom PIDs view")
 
-        // 8. Trips (inside NavigationStack so NavigationLinks stay enabled & active white) & Replay Detail
+        // 8. Trips & Replay Detail
         let tripsImg = await renderSnapshot(
             NavigationStack {
                 ZStack {
@@ -243,35 +219,17 @@ final class VisualSnapshotTests: XCTestCase {
             name: "08b_trip_replay_dark_eco"
         )
         assertNonBlank(replayDetailImg, label: "Replay detail view")
-    }
 
-    func testSnapshot06VehicleStatus() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapVeh_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-
-        let (session, publisher, _, _, _, _, _) = try await makeSeededSession(tmpDir: tmp)
-        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
-
+        // 9. Vehicle Status
         let vehImg = await renderSnapshot(
             NavigationStack {
                 Car3DView(publisher: publisher, palette: darkEco)
                     .environmentObject(session)
             },
             colorScheme: .dark,
-            settleNs: 900_000_000,
             name: "09_vehicle_status_3d"
         )
         assertNonBlank(vehImg, label: "Vehicle 3D status view")
-    }
-
-    func testSnapshot07SettingsAndConnection() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapConfig_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-
-        let (session, _, repo, _, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
-        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 10. Settings (Units, 4 Drive Mode Artwork Cards, Display)
         let settingsImg = await renderSnapshot(
@@ -293,12 +251,16 @@ final class VisualSnapshotTests: XCTestCase {
             name: "11_connection_dark_eco"
         )
         assertNonBlank(connImg, label: "Connection view")
+
+        // Close SQLite handles cleanly before removing temporary test directory
+        await syncQueue.close()
+        try? FileManager.default.removeItem(at: tmp)
     }
 
     private func renderSnapshot<V: View>(
         _ view: V,
         colorScheme: ColorScheme,
-        settleNs: UInt64 = 550_000_000,
+        settleNs: UInt64 = 500_000_000,
         name: String
     ) async -> UIImage {
         let size = CGSize(width: 393, height: 852)

@@ -44,8 +44,15 @@ actor SyncQueueRepository {
         }
     }
 
+    func close() {
+        if let db {
+            sqlite3_close_v2(db)
+            self.db = nil
+        }
+    }
+
     deinit {
-        if let db { sqlite3_close(db) }
+        if let db { sqlite3_close_v2(db) }
     }
 
     func enqueue(_ envelope: UnifiedSyncEnvelope) throws {
