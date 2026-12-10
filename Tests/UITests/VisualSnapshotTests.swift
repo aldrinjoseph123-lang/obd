@@ -79,15 +79,12 @@ final class VisualSnapshotTests: XCTestCase {
         return (session, publisher, repo, replay, ble, metricKit, manifest)
     }
 
-    func testDashboardsAndDrawerSnapshots() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapDash_\(UUID().uuidString)", isDirectory: true)
+    func testSnapshot01DarkEcoDashboard() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Snap01_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         let (session, publisher, repo, replay, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
-        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
-
-        // 1. Live Dashboard in Dark + ECO Topographic Mode
         session.config.theme.appearanceMode = .opsDark
         session.config.theme.driveMode = .eco
         session.activePageIndex = 0
@@ -104,8 +101,14 @@ final class VisualSnapshotTests: XCTestCase {
             name: "01_dash_dark_eco"
         )
         assertPixelBrightness(dashEcoImg, expectDarkBackground: true, label: "Dark ECO dashboard")
+    }
 
-        // 2. Dashboard in Light + N Mode (Chamfered corners + Page 7 + Circuit Curbs)
+    func testSnapshot02LightNDashboard() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Snap02_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let (session, publisher, repo, replay, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
         session.config.theme.appearanceMode = .calmLight
         session.config.theme.driveMode = .n
         session.activePageIndex = 6
@@ -122,11 +125,17 @@ final class VisualSnapshotTests: XCTestCase {
             name: "02_dash_light_n"
         )
         assertPixelBrightness(dashLightNImg, expectDarkBackground: false, label: "Light N dashboard")
+    }
+
+    func testSnapshot03DrawerAndLiveTools() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapLive_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let (session, publisher, _, _, _, _, _) = try await makeSeededSession(tmpDir: tmp)
+        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 3. Slide-Out Drawer Overlay
-        session.config.theme.appearanceMode = .opsDark
-        session.config.theme.driveMode = .eco
-        session.activePageIndex = 0
         let drawerImg = await renderSnapshot(
             ZStack(alignment: .leading) {
                 PulseModeBackdrop(mode: .eco, isDark: true, elantraNBranding: true)
@@ -145,15 +154,6 @@ final class VisualSnapshotTests: XCTestCase {
             name: "03_drawer_dark_eco"
         )
         assertNonBlank(drawerImg, label: "Drawer overlay")
-    }
-
-    func testDrawerAndLiveToolsSnapshots() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapLive_\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tmp) }
-
-        let (session, publisher, _, _, _, _, _) = try await makeSeededSession(tmpDir: tmp)
-        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 4. Live Data Sensor Browser
         let liveDataImg = await renderSnapshot(
@@ -242,25 +242,33 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(replayDetailImg, label: "Replay detail view")
     }
 
-    func testVehicleSettingsAndConnectionSnapshots() async throws {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapConfig_\(UUID().uuidString)", isDirectory: true)
+    func testSnapshot06VehicleStatus() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapVeh_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        let (session, publisher, repo, _, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
+        let (session, publisher, _, _, _, _, _) = try await makeSeededSession(tmpDir: tmp)
         let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
-        // 9. Vehicle Status 3D (allow extra settle time for async GLB decode on CI)
         let vehImg = await renderSnapshot(
             NavigationStack {
                 Car3DView(publisher: publisher, palette: darkEco)
                     .environmentObject(session)
             },
             colorScheme: .dark,
-            settleNs: 1_500_000_000,
+            settleNs: 2_000_000_000,
             name: "09_vehicle_status_3d"
         )
         assertNonBlank(vehImg, label: "Vehicle 3D status view")
+    }
+
+    func testSnapshot07SettingsAndConnection() async throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("SnapConfig_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let (session, _, repo, _, ble, metricKit, _) = try await makeSeededSession(tmpDir: tmp)
+        let darkEco = DCFPalette.palette(for: .opsDark, signalChoice: .mint, driveMode: .eco, glassBlur: true)
 
         // 10. Settings (Units, 4 Drive Mode Artwork Cards, Display)
         let settingsImg = await renderSnapshot(
