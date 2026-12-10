@@ -107,15 +107,18 @@ jobs:
       - name: Publish Visual Validation Screenshots Branch
         if: always()
         run: |
-          if ls ui-screenshots/*.png >/dev/null 2>&1; then
+          if ls ui-screenshots/*.png >/dev/null 2>&1 || [ -f test.log ]; then
             TMP_REPO=$(mktemp -d)
-            cp ui-screenshots/*.png "$TMP_REPO/"
+            cp ui-screenshots/*.png "$TMP_REPO/" 2>/dev/null || true
+            if [ -f test.log ]; then
+              tail -n 250 test.log > "$TMP_REPO/test_log_tail.txt"
+            fi
             cd "$TMP_REPO"
             git init
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git checkout --orphan screenshots
-            git add *.png
+            git add .
             git commit -m "Update visual validation screenshots for ${GITHUB_SHA::7}"
             git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" screenshots || true
           fi

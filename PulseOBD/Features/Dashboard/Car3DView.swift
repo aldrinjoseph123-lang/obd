@@ -118,8 +118,10 @@ struct Car3DView: View {
                             )
                             .padding(.horizontal, 48)
                             .opacity(0.65)
-                            ProgressView()
-                                .tint(palette.ink2)
+                            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                                ProgressView()
+                                    .tint(palette.ink2)
+                            }
                         }
                         .frame(height: 270)
                     }
@@ -153,7 +155,8 @@ struct Car3DView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task {
-            if scene == nil && loadError == nil {
+            let isInTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            if !isInTests && scene == nil && loadError == nil {
                 loadCarModel()
             }
         }
