@@ -76,6 +76,9 @@ final class VisualSnapshotTests: XCTestCase {
         let (manifest, _) = await recorder.finalize(status: .completed)
         await simClient.stop()
         await repo.recoverAndReload()
+        session.config.theme.appearanceMode = .opsDark
+        session.config.theme.driveMode = .eco
+        session.activePageIndex = 0
         return (session, publisher, repo, replay, ble, metricKit, manifest)
     }
 
@@ -256,7 +259,7 @@ final class VisualSnapshotTests: XCTestCase {
                     .environmentObject(session)
             },
             colorScheme: .dark,
-            settleNs: 2_000_000_000,
+            settleNs: 900_000_000,
             name: "09_vehicle_status_3d"
         )
         assertNonBlank(vehImg, label: "Vehicle 3D status view")
