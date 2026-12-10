@@ -489,86 +489,99 @@ private struct HorseshoeTrackCanvas: View {
     let dangerColor: Color
     let showTicks: Bool
 
+    private let startDeg: Double = 135.0
+    private let sweepDeg: Double = 270.0
+
     var body: some View {
         Canvas { ctx, size in
-            let startDeg = 135.0
-            let sweepDeg = 270.0
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
             let radius = min(size.width, size.height) * 0.42
 
-            func arcPath(from frac0: Double, to frac1: Double, r: CGFloat = radius) -> Path {
-                var p = Path()
-                p.addArc(
-                    center: center,
-                    radius: r,
-                    startAngle: .degrees(startDeg + sweepDeg * frac0),
-                    endAngle: .degrees(startDeg + sweepDeg * frac1),
-                    clockwise: false
-                )
-                return p
-            }
+            ctx.stroke(
+                arcPath(center: center, radius: radius, from: 0, to: 1),
+                with: .color(trackColor),
+                style: StrokeStyle(lineWidth: 5, lineCap: .round)
+            )
 
-            // Main background horseshoe
-            ctx.stroke(arcPath(from: 0, to: 1), with: .color(trackColor), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-
-            // Optional radial ticks (matching Sport / Normal dials)
             if showTicks {
-                let tickCount = 12
-                for i in 0...tickCount {
-                    let t = Double(i) / Double(tickCount)
-                    let deg = startDeg + sweepDeg * t
-                    let rad = deg * .pi / 180.0
-                    let outerR = radius - 6
-                    let innerR = i.isMultiple(of: 2) ? outerR - 5.5 : outerR - 3
-                    var tick = Path()
-                    tick.move(to: CGPoint(x: center.x + cos(rad) * innerR, y: center.y + sin(rad) * innerR))
-                    tick.addLine(to: CGPoint(x: center.x + cos(rad) * outerR, y: center.y + sin(rad) * outerR))
-                    ctx.stroke(tick, with: .color(tickColor), lineWidth: i.isMultiple(of: 2) ? 1.1 : 0.75)
-                }
+                drawTicks(ctx: &ctx, center: center, radius: radius)
             }
 
-            // Red zone arc on outer rim (critical/caution zone)
-            if let cStart = cautionStart, cStart < 0.99 {
-                ctx.stroke(
-                    arcPath(from: cStart, to: 1, r: radius + 4.5),
-                    with: .color(dangerColor.opacity(0.8)),
-                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
-                )
-            }
-            if let cLow = cautionLowEnd, cLow > 0.01 {
-                ctx.stroke(
-                    arcPath(from: 0, to: cLow, r: radius + 4.5),
-                    with: .color(dangerColor.opacity(0.8)),
-                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
-                )
-            }
+            drawCautionZones(ctx: &ctx, center: center, radius: radius)
+            drawActiveArcAndNeedle(ctx: &ctx, center: center, radius: radius)
+        }
+    }
 
-            // Active value sweep + small pointer tick
-            if hasValue {
-                ctx.stroke(
-                    arcPath(from: 0, to: max(0.02, progress)),
-                    with: .color(accentColor),
-                    style: StrokeStyle(lineWidth: 5, lineCap: .round)
-                )
-                let deg = startDeg + sweepDeg * progress
-                let rad = deg * .pi / 180.0
-                let p0 = CGPoint(x: center.x + cos(rad) * (radius - 7), y: center.y + sin(rad) * (radius - 7))
-                let p1 = CGPoint(x: center.x + cos(rad) * (radius + 3), y: center.y + sin(rad) * (radius + 3))
-                var needle = Path()
-                needle.move(to: p0)
-                needle.addLine(to: p1)
-                ctx.stroke(needle, with: .color(accentColor), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
-            } else {
-                // Subtle rest needle tick at zero
-                let deg = startDeg
-                let rad = deg * .pi / 180.0
-                let p0 = CGPoint(x: center.x + cos(rad) * (radius - 4), y: center.y + sin(rad) * (radius - 4))
-                let p1 = CGPoint(x: center.x + cos(rad) * (radius + 4), y: center.y + sin(rad) * (radius + 4))
-                var restTick = Path()
-                restTick.move(to: p0)
-                restTick.addLine(to: p1)
-                ctx.stroke(restTick, with: .color(accentColor.opacity(0.70)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            }
+    private func arcPath(center: CGPoint, radius: CGFloat, from frac0: Double, to frac1: Double) -> Path {
+        var p = Path()
+        p.addArc(
+            center: center,
+            radius: radius,
+            startAngle: .degrees(startDeg + sweepDeg * frac0),
+            endAngle: .degrees(startDeg + sweepDeg * frac1),
+            clockwise: false
+        )
+        return p
+    }
+
+    private func polarPoint(center: CGPoint, radius: CGFloat, angleDeg: Double) -> CGPoint {
+        let rad = angleDeg * .pi / 180.0
+        return CGPoint(
+            x: center.x + CGFloat(cos(rad)) * radius,
+            y: center.y + CGFloat(sin(rad)) * radius
+        )
+    }
+
+    private func drawTicks(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        let tickCount = 12
+        let outerR = radius - 6
+        for i in 0...tickCount {
+            let t = Double(i) / Double(tickCount)
+            let deg = startDeg + sweepDeg * t
+            let innerR = i.isMultiple(of: 2) ? outerR - 5.5 : outerR - 3
+            var tick = Path()
+            tick.move(to: polarPoint(center: center, radius: innerR, angleDeg: deg))
+            tick.addLine(to: polarPoint(center: center, radius: outerR, angleDeg: deg))
+            let width: CGFloat = i.isMultiple(of: 2) ? 1.1 : 0.75
+            ctx.stroke(tick, with: .color(tickColor), lineWidth: width)
+        }
+    }
+
+    private func drawCautionZones(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        let style = StrokeStyle(lineWidth: 2.2, lineCap: .round)
+        if let cStart = cautionStart, cStart < 0.99 {
+            ctx.stroke(
+                arcPath(center: center, radius: radius + 4.5, from: cStart, to: 1),
+                with: .color(dangerColor.opacity(0.8)),
+                style: style
+            )
+        }
+        if let cLow = cautionLowEnd, cLow > 0.01 {
+            ctx.stroke(
+                arcPath(center: center, radius: radius + 4.5, from: 0, to: cLow),
+                with: .color(dangerColor.opacity(0.8)),
+                style: style
+            )
+        }
+    }
+
+    private func drawActiveArcAndNeedle(ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat) {
+        if hasValue {
+            ctx.stroke(
+                arcPath(center: center, radius: radius, from: 0, to: max(0.02, progress)),
+                with: .color(accentColor),
+                style: StrokeStyle(lineWidth: 5, lineCap: .round)
+            )
+            let deg = startDeg + sweepDeg * progress
+            var needle = Path()
+            needle.move(to: polarPoint(center: center, radius: radius - 7, angleDeg: deg))
+            needle.addLine(to: polarPoint(center: center, radius: radius + 3, angleDeg: deg))
+            ctx.stroke(needle, with: .color(accentColor), style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
+        } else {
+            var restTick = Path()
+            restTick.move(to: polarPoint(center: center, radius: radius - 4, angleDeg: startDeg))
+            restTick.addLine(to: polarPoint(center: center, radius: radius + 4, angleDeg: startDeg))
+            ctx.stroke(restTick, with: .color(accentColor.opacity(0.70)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         }
     }
 }
