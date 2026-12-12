@@ -1,0 +1,174 @@
+Command line invocation:
+    /Applications/Xcode_16.4.app/Contents/Developer/usr/bin/xcodebuild -project PulseOBD.xcodeproj -scheme PulseOBD -destination "platform=iOS Simulator,id=1AC055BD-1576-4C32-A277-B4302807F516" -derivedDataPath build-tests -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 150 CODE_SIGNING_ALLOWED=NO test-without-building
+
+Build settings from command line:
+    CODE_SIGNING_ALLOWED = NO
+
+2026-12-12 13:52:51.898199+0000 PulseOBD[23841:70155] [CoreBluetooth] XPC connection invalid
+IOSurfaceClientSetSurfaceNotify failed e00002c7
+2026-12-12 13:53:12.263289+0000 PulseOBD[23841:66159] fopen failed for data file: errno = 2 (No such file or directory)
+2026-12-12 13:53:12.263647+0000 PulseOBD[23841:66159] Errors found! Invalidating cache...
+2026-12-12 13:53:15.583643+0000 PulseOBD[23841:66159] fopen failed for data file: errno = 2 (No such file or directory)
+2026-12-12 13:53:15.584074+0000 PulseOBD[23841:66159] Errors found! Invalidating cache...
+2026-12-12 13:53:16.006477+0000 PulseOBD[23841:66159] [error] building pipeline stroke_lines-oa7pa8feba4 took 3.746077 seconds
+Test Suite 'All tests' started at 2026-12-12 13:53:29.923.
+Test Suite 'PulseOBDTests.xctest' started at 2026-12-12 13:53:29.926.
+Test Suite 'AldrinDesignSystemTests' started at 2026-12-12 13:53:29.926.
+Test Case '-[PulseOBDTests.AldrinDesignSystemTests testBackwardCompatibleThemePrefsDecodingWithoutSignalField]' started.
+Test Case '-[PulseOBDTests.AldrinDesignSystemTests testBackwardCompatibleThemePrefsDecodingWithoutSignalField]' passed (0.104 seconds).
+Test Case '-[PulseOBDTests.AldrinDesignSystemTests testPaletteResolvesAllSignalsAndRadii]' started.
+Test Case '-[PulseOBDTests.AldrinDesignSystemTests testPaletteResolvesAllSignalsAndRadii]' passed (0.005 seconds).
+Test Case '-[PulseOBDTests.AldrinDesignSystemTests testThemePrefsDefaultsMatchCarInstrumentPreset]' started.
+Test Case '-[PulseOBDTests.AldrinDesignSystemTests testThemePrefsDefaultsMatchCarInstrumentPreset]' passed (0.002 seconds).
+Test Suite 'AldrinDesignSystemTests' passed at 2026-12-12 13:53:30.040.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.111 (0.114) seconds
+Test Suite 'EndToEndPipelineTests' started at 2026-12-12 13:53:30.041.
+Test Case '-[PulseOBDTests.EndToEndPipelineTests testFullPipelineSimulatorSessionToReplayAndSyncEnvelope]' started.
+Test Case '-[PulseOBDTests.EndToEndPipelineTests testFullPipelineSimulatorSessionToReplayAndSyncEnvelope]' passed (0.952 seconds).
+Test Case '-[PulseOBDTests.EndToEndPipelineTests testInteractiveUnitsAlertsCustomPidsAndDashboardMutations]' started.
+2026-12-12 13:53:31.233458+0000 PulseOBD[23841:71669] [CoreBluetooth] XPC connection invalid
+Test Case '-[PulseOBDTests.EndToEndPipelineTests testInteractiveUnitsAlertsCustomPidsAndDashboardMutations]' passed (0.138 seconds).
+Test Case '-[PulseOBDTests.EndToEndPipelineTests testUnexpectedTransportClosureTriggersDisconnectCallback]' started.
+Test Case '-[PulseOBDTests.EndToEndPipelineTests testUnexpectedTransportClosureTriggersDisconnectCallback]' passed (0.010 seconds).
+Test Suite 'EndToEndPipelineTests' passed at 2026-12-12 13:53:31.380.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 1.100 (1.339) seconds
+Test Suite 'FormulaAndParserTests' started at 2026-12-12 13:53:31.381.
+Test Case '-[PulseOBDTests.FormulaAndParserTests testBatchedMode01AndISOTPMultiFrameParsing]' started.
+Test Case '-[PulseOBDTests.FormulaAndParserTests testBatchedMode01AndISOTPMultiFrameParsing]' passed (0.008 seconds).
+Test Case '-[PulseOBDTests.FormulaAndParserTests testDCFThemeTokensLoad2026-12-12 13:54:03.781163+0000 PulseOBD[26844:74015] [CoreBluetooth] XPC connection invalid
+IOSurfaceClientSetSurfaceNotify failed e00002c7
+
+Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.
+
+Test Suite 'Selected tests' started at 2026-12-12 13:54:08.000.
+Test Suite 'PulseOBDTests.xctest' started at 2026-12-12 13:54:08.002.
+Test Suite 'FormulaAndParserTests' started at 2026-12-12 13:54:08.002.
+Test Case '-[PulseOBDTests.FormulaAndParserTests testDCFThemeTokensLoad]' started.
+Test Case '-[PulseOBDTests.FormulaAndParserTests testDCFThemeTokensLoad]' passed (0.010 seconds).
+Test Case '-[PulseOBDTests.FormulaAndParserTests testNoDataProducesTypedError]' started.
+Test Case '-[PulseOBDTests.FormulaAndParserTests testNoDataProducesTypedError]' passed (0.009 seconds).
+Test Case '-[PulseOBDTests.FormulaAndParserTests testRPMAndHyundaiMode22Formulas]' started.
+Test Case '-[PulseOBDTests.FormulaAndParserTests testRPMAndHyundaiMode22Formulas]' passed (0.008 seconds).
+Test Suite 'FormulaAndParserTests' passed at 2026-12-12 13:54:08.035.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.026 (0.033) seconds
+Test Suite 'Phase1CoreTests' started at 2026-12-12 13:54:08.107.
+Test Case '-[PulseOBDTests.Phase1CoreTests testAtomicDoubleBufferSwapAndRead]' started.
+Test Case '-[PulseOBDTests.Phase1CoreTests testAtomicDoubleBufferSwapAndRead]' passed (0.005 seconds).
+Test Case '-[PulseOBDTests.Phase1CoreTests testBasicCloneDongleGatesExtendedProbes]' started.
+Test Case '-[PulseOBDTests.Phase1CoreTests testBasicCloneDongleGatesExtendedProbes]' passed (0.064 seconds).
+Test Case '-[PulseOBDTests.Phase1CoreTests testSPSCRingBufferConcurrentProducerConsumer]' started.
+Test Case '-[PulseOBDTests.Phase1CoreTests testSPSCRingBufferConcurrentProducerConsumer]' passed (0.280 seconds).
+Test Case '-[PulseOBDTests.Phase1CoreTests testSPSCRingBufferOverwriteOldestAndLosslessModes]' started.
+Test Case '-[PulseOBDTests.Phase1CoreTests testSPSCRingBufferOverwriteOldestAndLosslessModes]' passed (0.002 seconds).
+Test Case '-[PulseOBDTests.Phase1CoreTests testValidationHandshakeOverSimulator]' started.
+Test Case '-[PulseOBDTests.Phase1CoreTests testValidationHandshakeOverSimulator]' passed (0.716 seconds).
+Test Suite 'Phase1CoreTests' passed at 2026-12-12 13:54:09.179.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 1.067 (1.072) seconds
+Test Suite 'Phase2PipelineTests' started at 2026-12-12 13:54:09.181.
+Test Case '-[PulseOBDTests.Phase2PipelineTests testDeltaCompressorEmitsDeltasAndKeyframe]' started.
+Test Case '-[PulseOBDTests.Phase2PipelineTests testDeltaCompressorEmitsDeltasAndKeyframe]' passed (0.015 seconds).
+Test Case '-[PulseOBDTests.Phase2PipelineTests testFuelMedianFilterAndDeadbandRejectsSlosh]' started.
+Test Case '-[PulseOBDTests.Phase2PipelineTests testFuelMedianFilterAndDeadbandRejectsSlosh]' passed (0.005 seconds).
+Test Case '-[PulseOBDTests.Phase2PipelineTests testHysteresisPreventsAlertOscillation]' started.
+Test Case '-[PulseOBDTests.Phase2PipelineTests testHysteresisPreventsAlertOscillation]' passed (0.027 seconds).
+Test Case '-[PulseOBDTests.Phase2PipelineTests testTieredSchedulerForegroundVsBackground]' started.
+Test Case '-[PulseOBDTests.Phase2PipelineTests testTieredSchedulerForegroundVsBackground]' passed (0.005 seconds).
+Test Case '-[PulseOBDTests.Phase2PipelineTests testVSyncDriverInterpolation]' started.
+Test Case '-[PulseOBDTests.Phase2PipelineTests testVSyncDriverInterpolation]' passed (0.014 seconds).
+Test Suite 'Phase2PipelineTests' passed at 2026-12-12 13:54:09.335.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.065 (0.153) seconds
+Test Suite 'Phase3SyncAndLifecycleTests' started at 2026-12-12 13:54:09.335.
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testIgnitionMonitorLowVoltageAndRecovery]' started.
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testIgnitionMonitorLowVoltageAndRecovery]' passed (0.058 seconds).
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testSafetyNotificationBodyFormatting]' started.
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testSafetyNotificationBodyFormatting]' passed (0.017 seconds).
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testSyncQueuePersistenceAckAndQuotaEviction]' started.
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testSyncQueuePersistenceAckAndQuotaEviction]' passed (0.676 seconds).
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testUnifiedEnvelopeColumnarCompressionRoundTrip]' started.
+Test Case '-[PulseOBDTests.Phase3SyncAndLifecycleTests testUnifiedEnvelopeColumnarCompressionRoundTrip]' passed (0.026 seconds).
+Test Suite 'Phase3SyncAndLifecycleTests' passed at 2026-12-12 13:54:10.120.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.776 (0.785) seconds
+Test Suite 'Phase4BaselineTests' started at 2026-12-12 13:54:10.121.
+Test Case '-[PulseOBDTests.Phase4BaselineTests testBaselinePersistenceAcrossSessions]' started.
+Test Case '-[PulseOBDTests.Phase4BaselineTests testBaselinePersistenceAcrossSessions]' passed (0.034 seconds).
+Test Case '-[PulseOBDTests.Phase4BaselineTests testClimateNormalizationAndTieredAlerts]' started.
+Test Case '-[PulseOBDTests.Phase4BaselineTests testClimateNormalizationAndTieredAlerts]' passed (0.105 seconds).
+Test Case '-[PulseOBDTests.Phase4BaselineTests testFaultFreezePreventsAbnormalBaselineAdaptation]' started.
+Test Case '-[PulseOBDTests.Phase4BaselineTests testFaultFreezePreventsAbnormalBaselineAdaptation]' passed (0.009 seconds).
+Test Case '-[PulseOBDTests.Phase4BaselineTests testRegimeClassificationAndRobustStatistics]' started.
+Test Case '-[PulseOBDTests.Phase4BaselineTests testRegimeClassificationAndRobustStatistics]' passed (0.005 seconds).
+Test Case '-[PulseOBDTests.Phase4BaselineTests testStage1VehicleFingerprinting]' started.
+Test Case '-[PulseOBDTests.Phase4BaselineTests testStage1VehicleFingerprinting]' passed (0.003 seconds).
+Test Suite 'Phase4BaselineTests' passed at 2026-12-12 13:54:10.281.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.155 (0.160) seconds
+Test Suite 'ReplayPipelineTests' started at 2026-12-12 13:54:10.287.
+Test Case '-[PulseOBDTests.ReplayPipelineTests testSimulatorRecordAndOfflineBreakpointReplay]' started.
+Test Case '-[PulseOBDTests.ReplayPipelineTests testSimulatorRecordAndOfflineBreakpointReplay]' passed (0.317 seconds).
+Test Suite 'ReplayPipelineTests' passed at 2026-12-12 13:54:10.605.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.317 (0.318) seconds
+Test Suite 'TripStorageRecoveryTests' started at 2026-12-12 13:54:10.606.
+Test Case '-[PulseOBDTests.TripStorageRecoveryTests testInterruptedTripRecoveryAndProtectedLastTrip]' started.
+Test Case '-[PulseOBDTests.TripStorageRecoveryTests testInterruptedTripRecoveryAndProtectedLastTrip]' passed (0.108 seconds).
+Test Case '-[PulseOBDTests.TripStorageRecoveryTests testRawBinaryWriterAndCrashTailRecovery]' started.
+Test Case '-[PulseOBDTests.TripStorageRecoveryTests testRawBinaryWriterAndCrashTailRecovery]' passed (0.014 seconds).
+Test Suite 'TripStorageRecoveryTests' passed at 2026-12-12 13:54:10.730.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.122 (0.124) seconds
+Test Suite 'VisualSnapshotTests' started at 2026-12-12 13:54:10.731.
+Test Case '-[PulseOBDTests.VisualSnapshotTests testRenderAndValidateAllAndroidParityScreens]' started.
+2026-12-12 13:54:10.744587+0000 PulseOBD[26844:74028] [CoreBluetooth] XPC connection invalid
+2026-12-12 13:54:11.477173+0000 PulseOBD[26844:73923] [Snapshot] capturing 01_dash_dark_eco
+2026-12-12 13:54:12.692241+0000 PulseOBD[26844:73923] [Snapshot] captured 01_dash_dark_eco
+2026-12-12 13:54:13.797353+0000 PulseOBD[26844:73923] [Snapshot] capturing 02_dash_light_n
+2026-12-12 13:54:15.094139+0000 PulseOBD[26844:73923] [error] building pipeline plane_color-cea6ca8feba4 took 0.956810 seconds
+2026-12-12 13:54:18.924941+0000 PulseOBD[26844:73923] [Snapshot] captured 02_dash_light_n
+2026-12-12 13:54:19.781603+0000 PulseOBD[26844:73923] [Snapshot] capturing 03_drawer_dark_eco
+2026-12-12 13:54:19.785517+0000 PulseOBD[26844:73923] Unbalanced calls to begin/end appearance transitions for <_TtGC7SwiftUI19UIHostingControllerGVS_15ModifiedContentV8PulseOBD18AppCoordinatorViewGVS_26_PreferenceWritingModifierVS_23PreferredColorSchemeKey___: 0x10f0cba00>.
+2026-12-12 13:54:23.282719+0000 PulseOBD[26844:73923] [Snapshot] captured 03_drawer_dark_eco
+2026-12-12 13:54:25.027112+0000 PulseOBD[26844:73923] [Snapshot] capturing 04_livedata_dark_eco
+2026-12-12 13:54:25.031807+0000 PulseOBD[26844:73923] Unbalanced calls to begin/end appearance transitions for <_TtGC7SwiftUI19UIHostingControllerGVS_15ModifiedContentV8PulseOBD18AppCoordinatorViewGVS_26_PreferenceWritingModifierVS_23PreferredColorSchemeKey___: 0x10f0e1600>.
+2026-12-12 13:54:25.347435+0000 PulseOBD[26844:73923] Unbalanced calls to begin/end appearance transitions for <_TtGC7SwiftUI19UIHostingControllerGVS_15ModifiedContentGVS_6ZStackGVS_9TupleViewTV8PulseOBD17PulseModeBackdropVS4_18PulseDrawerOverlay___GVS_26_PreferenceWritingModifierVS_23PreferredColorSchemeKey___: 0x110905c00>.
+2026-12-12 13:54:26.670434+0000 PulseOBD[26844:73923] [Snapshot] captured 04_livedata_dark_eco
+2026-12-12 13:54:27.692648+0000 PulseOBD[26844:73923] [Snapshot] capturing 05_livegraphs_dark_eco
+2026-12-12 13:54:28.599798+0000 PulseOBD[26844:73923] [Snapshot] captured 05_livegraphs_dark_eco
+2026-12-12 13:54:29.910531+0000 PulseOBD[26844:73923] [Snapshot] capturing 06_alerts_dark_eco
+2026-12-12 13:54:30.474620+0000 PulseOBD[26844:73923] [Snapshot] captured 06_alerts_dark_eco
+2026-12-12 13:54:31.198438+0000 PulseOBD[26844:73923] [Snapshot] capturing 07_custompids_dark_eco
+2026-12-12 13:54:31.904772+0000 PulseOBD[26844:73923] [Snapshot] captured 07_custompids_dark_eco
+2026-12-12 13:54:33.350639+0000 PulseOBD[26844:73923] [Snapshot] capturing 08_trips_dark_eco
+2026-12-12 13:54:33.992543+0000 PulseOBD[26844:73923] [Snapshot] captured 08_trips_dark_eco
+2026-12-12 13:54:35.378344+0000 PulseOBD[26844:73923] [Snapshot] capturing 08b_trip_replay_dark_eco
+2026-12-12 13:54:36.105419+0000 PulseOBD[26844:73923] [Snapshot] captured 08b_trip_replay_dark_eco
+2026-12-12 13:54:36.746848+0000 PulseOBD[26844:73923] [Snapshot] capturing 09_vehicle_status_3d
+2026-12-12 13:54:38.877517+0000 PulseOBD[26844:73923] [Snapshot] captured 09_vehicle_status_3d
+2026-12-12 13:54:40.613103+0000 PulseOBD[26844:73923] [Snapshot] capturing 10_settings_dark_eco
+2026-12-12 13:54:40.863491+0000 PulseOBD[26844:73923] Unbalanced calls to begin/end appearance transitions for <_TtGC7SwiftUI19UIHostingControllerGVS_15ModifiedContentGVS_15NavigationStackVS_14NavigationPathGS1_V8PulseOBD9Car3DViewGVS_30_EnvironmentKeyWritingModifierGSqCS4_14SessionManager____GVS_26_PreferenceWritingModifierVS_23PreferredColorSchemeKey___: 0x10f156800>.
+2026-12-12 13:54:41.652694+0000 PulseOBD[26844:73923] [Snapshot] captured 10_settings_dark_eco
+2026-12-12 13:54:42.640426+0000 PulseOBD[26844:73923] [Snapshot] capturing 11_connection_dark_eco
+2026-12-12 13:54:43.351523+0000 PulseOBD[26844:73923] [Snapshot] captured 11_connection_dark_eco
+2026-12-12 13:54:44.717334+0000 PulseOBD[26844:73923] [Snapshot] capturing 01b_dash_compact_se
+2026-12-12 13:54:45.713775+0000 PulseOBD[26844:73923] [Snapshot] captured 01b_dash_compact_se
+2026-12-12 13:54:46.855651+0000 PulseOBD[26844:73923] [Snapshot] capturing 01c_dash_landscape
+2026-12-12 13:54:47.866863+0000 PulseOBD[26844:73923] [Snapshot] captured 01c_dash_landscape
+2026-12-12 13:54:49.061317+0000 PulseOBD[26844:73923] [Snapshot] capturing 01d_dash_customise
+2026-12-12 13:54:50.874495+0000 PulseOBD[26844:73923] [Snapshot] captured 01d_dash_customise
+2026-12-12 13:54:51.647933+0000 PulseOBD[26844:73923] [Snapshot] capturing 01e_tile_detail_oiltemp
+2026-12-12 13:54:52.520863+0000 PulseOBD[26844:73923] [Snapshot] captured 01e_tile_detail_oiltemp
+2026-12-12 13:54:53.354411+0000 PulseOBD[26844:73923] [Snapshot] capturing 01f_drive_view_landscape
+2026-12-12 13:54:53.985980+0000 PulseOBD[26844:73923] [Snapshot] captured 01f_drive_view_landscape
+Test Case '-[PulseOBDTests.VisualSnapshotTests testRenderAndValidateAllAndroidParityScreens]' passed (43.999 seconds).
+Test Suite 'VisualSnapshotTests' passed at 2026-12-12 13:54:54.733.
+	 Executed 1 test, with 0 failures (0 unexpected) in 43.999 (44.002) seconds
+Test Suite 'PulseOBDTests.xctest' passed at 2026-12-12 13:54:54.735.
+	 Executed 26 tests, with 0 failures (0 unexpected) in 46.527 (46.734) seconds
+Test Suite 'Selected tests' passed at 2026-12-12 13:54:54.737.
+	 Executed 26 tests, with 0 failures (0 unexpected) in 46.527 (46.737) seconds
+2026-12-12 13:54:58.515 xcodebuild[20937:59032] [MT] IDETestOperationsObserverDebug: 249.956 elapsed -- Testing started completed.
+2026-12-12 13:54:58.525 xcodebuild[20937:59032] [MT] IDETestOperationsObserverDebug: 0.001 sec, +0.001 sec -- start
+2026-12-12 13:54:58.526 xcodebuild[20937:59032] [MT] IDETestOperationsObserverDebug: 249.956 sec, +249.956 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/obd/obd/build-tests/Logs/Test/Test-PulseOBD-2026.12.12_13-50-48-+0000.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
