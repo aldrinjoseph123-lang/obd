@@ -103,4 +103,81 @@ final class EndToEndPipelineTests: XCTestCase {
         await transport.disconnect()
         await fulfillment(of: [exp], timeout: 2.0)
     }
+
+    @MainActor
+    func testInteractiveUnitsAlertsCustomPidsAndDashboardMutations() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("PulseOBD_Interactive_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+        let ble = LiveBLEManager()
+        let engine = TelemetryEngine()
+        let publisher = TelemetryPublisher(engine: engine)
+        let repo = TripRepository(baseDirectory: tmpDir)
+        let replay = ReplayController(telemetryEngine: engine, telemetryPublisher: publisher)
+        let metricKit = MetricKitObserver()
+        let syncQueue = SyncQueueRepository(baseDirectory: tmpDir)
+        let notif = SafetyNotificationManager()
+        let session = SessionManager(
+            bleManager: ble,
+            telemetryEngine: engine,
+            telemetryPublisher: publisher,
+            tripRepository: repo,
+            replayController: replay,
+            metricKitObserver: metricKit,
+            syncQueue: syncQueue,
+            notificationManager: notif
+        )
+
+        // 1. Verify DetailedUnitPrefs boost conversions (bar, psi, kPa) + round-trip metric conversion
+        let boostSensor = session.sensor(for: "derived:boost")!
+        var prefs = DetailedUnitPrefs.allMetric
+        XCTAssertEqual(prefs.boost, "bar")
+        XCTAssertEqual(boostSensor.displayUnit(prefs), "bar")
+        XCTAssertEqual(boostSensor.displayValue(120.0, units: prefs), 1.20, accuracy: 0.001)
+        XCTAssertEqual(boostSensor.formatValue(120.0, units: prefs), "1.20")
+        XCTAssertEqual(boostSensor.metricValue(fromDisplayValue: 1.50, units: prefs), 150.0, accuracy: 0.01)
+
+        prefs.boost = "psi"
+        XCTAssertEqual(boostSensor.displayUnit(prefs), "psi")
+        XCTAssertEqual(boostSensor.displayValue(100.0, units: prefs), 14.50377, accuracy: 0.01)
+        XCTAssertEqual(boostSensor.metricValue(fromDisplayValue: 14.50377, units: prefs), 100.0, accuracy: 0.05)
+
+        prefs.temperature = "°F"
+        let oilSensor = session.sensor(for: "C:n_oil")!
+        XCTAssertEqual(oilSensor.displayUnit(prefs), "°F")
+        XCTAssertEqual(oilSensor.displayValue(100.0, units: prefs), 212.0, accuracy: 0.01)
+        XCTAssertEqual(oilSensor.metricValue(fromDisplayValue: 212.0, units: prefs), 100.0, accuracy: 0.01)
+
+        // 2. Verify warnOutOfRange default & persistence
+        XCTAssertTrue(session.config.theme.isWarnOutOfRangeEnabled)
+        session.config.theme.warnOutOfRange = false
+        XCTAssertFalse(session.config.theme.isWarnOutOfRangeEnabled)
+
+        // 3. Verify extraMonitoredSensorIds & Alert/CustomPID mutations
+        session.extraMonitoredSensorIds = ["01:5C", "01:3C"]
+        XCTAssertEqual(session.extraMonitoredSensorIds.count, 2)
+
+        let beforeAlerts = session.config.alerts.count
+        let newAlert = AlertRule(id: "test_alert_1", sensorId: "01:05", enabled: true, limitHigh: 110, limitLow: nil)
+        session.config.alerts.append(newAlert)
+        XCTAssertEqual(session.config.alerts.count, beforeAlerts + 1)
+        session.deleteAlertRule(id: "test_alert_1")
+        XCTAssertEqual(session.config.alerts.count, beforeAlerts)
+
+        let beforePids = session.config.customPids.count
+        let custom = OBDSensor(
+            id: "C:test_pid", name: "Test Oil", shortLabel: "Test",
+            command: "221234", header: "7E0", formula: "A-40",
+            unit: "°C", unitKind: .tempC, category: .custom,
+            minValue: 0, maxValue: 150, decimals: 0,
+            isCustom: true, isElantraNPack: false, notes: ""
+        )
+        session.config.customPids.append(custom)
+        XCTAssertNotNil(session.sensor(for: "C:test_pid"))
+        session.deleteCustomPid(id: "C:test_pid")
+        XCTAssertEqual(session.config.customPids.count, beforePids)
+
+        await syncQueue.close()
+        try? FileManager.default.removeItem(at: tmpDir)
+    }
 }

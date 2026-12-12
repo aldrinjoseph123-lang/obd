@@ -89,12 +89,13 @@ struct LiveDataView: View {
                         .foregroundStyle(palette.ink2)
                 }
 
+                let activeUnits = session.config.activeUnits
                 PulseGlassCard(palette: palette, cornerRadius: 20, padding: 0) {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(filteredSensors.enumerated()), id: \.element.id) { idx, sensor in
                             let rawVal = publisher.snapshot.values[sensor.id]
-                            let formatted = sensor.formatValue(rawVal, unitSystem: session.config.unitSystem)
-                            let unit = sensor.displayUnit(session.config.unitSystem)
+                            let formatted = sensor.formatValue(rawVal, units: activeUnits)
+                            let unit = sensor.displayUnit(activeUnits)
                             Button {
                                 AldrinHaptics.tap()
                                 detailSensorId = sensor.id
@@ -134,6 +135,18 @@ struct LiveDataView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
+        .onAppear {
+            session.extraMonitoredSensorIds = Set(filteredSensors.prefix(12).map(\.id))
+        }
+        .onChange(of: selectedChip) { _ in
+            session.extraMonitoredSensorIds = Set(filteredSensors.prefix(12).map(\.id))
+        }
+        .onChange(of: searchText) { _ in
+            session.extraMonitoredSensorIds = Set(filteredSensors.prefix(12).map(\.id))
+        }
+        .onDisappear {
+            session.extraMonitoredSensorIds = []
+        }
         .sheet(item: Binding(
             get: { detailSensorId.map { DashboardWidget(id: "live_\($0)", sensorId: $0, style: .sparkline) } },
             set: { if $0 == nil { detailSensorId = nil } }
@@ -166,24 +179,22 @@ private struct FlowLayoutChips<Item: Hashable & RawRepresentable & Identifiable>
     let palette: DCFPalette
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(items) { item in
-                    let active = item == selected
-                    Button {
-                        AldrinHaptics.tap()
-                        selected = item
-                    } label: {
-                        Text(item.rawValue)
-                            .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
-                            .foregroundStyle(active ? palette.onAction : palette.ink)
-                            .padding(.horizontal, 14)
-                            .frame(height: 36)
-                            .background(Capsule().fill(active ? palette.action : palette.glassFill))
-                            .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.9))
-                    }
-                    .buttonStyle(.plain)
+        PulseFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+            ForEach(items) { item in
+                let active = item == selected
+                Button {
+                    AldrinHaptics.tap()
+                    selected = item
+                } label: {
+                    Text(item.rawValue)
+                        .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
+                        .foregroundStyle(active ? palette.onAction : palette.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(Capsule().fill(active ? palette.action : palette.glassFill))
+                        .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.9))
                 }
+                .buttonStyle(.plain)
             }
         }
     }

@@ -17,7 +17,7 @@ struct PulseTileDetailSheet: View {
     private var history: [Double] { publisher.snapshot.history[widget.sensorId] ?? [] }
     private var peakRaw: Double? { publisher.snapshot.peaks[widget.sensorId] }
 
-    private var unitSystem: UnitSystem { session.config.unitSystem }
+    private var units: DetailedUnitPrefs { session.config.activeUnits }
 
     private var alertBinding: Binding<Bool> {
         Binding(
@@ -43,11 +43,12 @@ struct PulseTileDetailSheet: View {
 
     var body: some View {
         let s = sensor
-        let convertedHistory = history.compactMap { v in s?.displayValue(v, unitSystem: unitSystem) }
+        let convertedHistory = history.compactMap { v in s?.displayValue(v, units: units) }
         let minHist = convertedHistory.min()
-        let maxHist = convertedHistory.max() ?? rawValue.flatMap { s?.displayValue($0, unitSystem: unitSystem) }
-        let peakDisp = peakRaw.flatMap { s?.displayValue($0, unitSystem: unitSystem) }
-        let unit = s?.displayUnit(unitSystem) ?? ""
+        let maxHist = convertedHistory.max() ?? rawValue.flatMap { s?.displayValue($0, units: units) }
+        let peakDisp = peakRaw.flatMap { s?.displayValue($0, units: units) }
+        let unit = s?.displayUnit(units) ?? ""
+        let dec = s?.displayDecimals(units) ?? 1
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -77,7 +78,7 @@ struct PulseTileDetailSheet: View {
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(s?.formatValue(rawValue, unitSystem: unitSystem) ?? "—")
+                    Text(s?.formatValue(rawValue, units: units) ?? "—")
                         .font(DCFTypography.urbanist(34, weight: .light))
                         .monospacedDigit()
                         .foregroundStyle(rawValue == nil ? palette.ink3 : palette.ink)
@@ -92,7 +93,7 @@ struct PulseTileDetailSheet: View {
                     VStack(spacing: 8) {
                         DetailChartCanvas(
                             values: convertedHistory,
-                            range: s?.displayRange(unitSystem) ?? 0...100,
+                            range: s?.displayRange(units) ?? 0...100,
                             accent: palette.accent,
                             gridColor: palette.line,
                             emptyInk: palette.ink3
@@ -110,23 +111,24 @@ struct PulseTileDetailSheet: View {
                 }
 
                 HStack(spacing: 10) {
-                    statMiniCard("MIN", value: minHist.map { formatNum($0, dec: s?.decimals ?? 1) } ?? "—")
-                    statMiniCard("MAX", value: maxHist.map { formatNum($0, dec: s?.decimals ?? 1) } ?? "—")
-                    statMiniCard("PEAK", value: peakDisp.map { formatNum($0, dec: s?.decimals ?? 1) } ?? "—")
+                    statMiniCard("MIN", value: minHist.map { formatNum($0, dec: dec) } ?? "—")
+                    statMiniCard("MAX", value: maxHist.map { formatNum($0, dec: dec) } ?? "—")
+                    statMiniCard("PEAK", value: peakDisp.map { formatNum($0, dec: dec) } ?? "—")
                 }
 
                 if let s {
+                    let dispRange = s.displayRange(units)
                     VStack(spacing: 0) {
                         infoRow("Source", value: "\(s.header) · \(s.command.isEmpty ? "Derived" : s.command)")
                         rowDivider
-                        infoRow("Gauge range", value: "\(formatNum(s.displayRange(unitSystem).lowerBound, dec: 0)) – \(formatNum(s.displayRange(unitSystem).upperBound, dec: 0)) \(unit)")
+                        infoRow("Gauge range", value: "\(formatNum(dispRange.lowerBound, dec: dec)) – \(formatNum(dispRange.upperBound, dec: dec)) \(unit)")
                         if let ch = s.cautionHigh {
                             rowDivider
-                            infoRow("Caution", value: "above \(formatNum(s.displayValue(ch, unitSystem: unitSystem), dec: s.decimals)) \(unit)", valueColor: palette.warning)
+                            infoRow("Caution", value: "above \(formatNum(s.displayValue(ch, units: units), dec: dec)) \(unit)", valueColor: palette.warning)
                         }
                         if let cr = s.criticalHigh {
                             rowDivider
-                            infoRow("Critical", value: "above \(formatNum(s.displayValue(cr, unitSystem: unitSystem), dec: s.decimals)) \(unit)", valueColor: palette.danger)
+                            infoRow("Critical", value: "above \(formatNum(s.displayValue(cr, units: units), dec: dec)) \(unit)", valueColor: palette.danger)
                         }
                     }
 
@@ -294,6 +296,7 @@ struct PulseEditGaugeSheet: View {
     @State private var limitHighText: String
     @State private var decimalsIndex: Double
     @State private var showSensorPicker = false
+    @State private var didConvertInitialValues = false
 
     let pageColumns: Int
     let palette: DCFPalette
@@ -439,19 +442,22 @@ struct PulseEditGaugeSheet: View {
                 // Scale Min/Max
                 VStack(alignment: .leading, spacing: 6) {
                     let s = activeSensor
-                    let r = s?.displayRange(session.config.unitSystem) ?? 0...100
-                    Text("Scale (blank = default \(String(format: "%.1f", r.lowerBound))...\(String(format: "%.1f", r.upperBound)) \(s?.displayUnit(session.config.unitSystem) ?? ""))")
+                    let units = session.config.activeUnits
+                    let r = s?.displayRange(units) ?? 0...100
+                    let unit = s?.displayUnit(units) ?? ""
+                    let dec = s?.displayDecimals(units) ?? 1
+                    Text("Scale (blank = default \(String(format: "%.\(dec)f", r.lowerBound))...\(String(format: "%.\(dec)f", r.upperBound)) \(unit))")
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink2)
                     HStack(spacing: 10) {
-                        labeledInput("Min", text: $customMinText, unit: s?.displayUnit(session.config.unitSystem) ?? "")
-                        labeledInput("Max", text: $customMaxText, unit: s?.displayUnit(session.config.unitSystem) ?? "")
+                        labeledInput("Min", text: $customMinText, unit: unit)
+                        labeledInput("Max", text: $customMaxText, unit: unit)
                     }
                 }
 
                 // Limits Below/Above
                 VStack(alignment: .leading, spacing: 6) {
-                    let u = activeSensor?.displayUnit(session.config.unitSystem) ?? ""
+                    let u = activeSensor?.displayUnit(session.config.activeUnits) ?? ""
                     Text("Limits — the pod turns red past these")
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink2)
@@ -534,10 +540,18 @@ struct PulseEditGaugeSheet: View {
                     Button {
                         AldrinHaptics.tap()
                         var next = draft
-                        next.customMin = Double(customMinText)
-                        next.customMax = Double(customMaxText)
-                        next.limitLow = Double(limitLowText)
-                        next.limitHigh = Double(limitHighText)
+                        let units = session.config.activeUnits
+                        if let s = activeSensor {
+                            next.customMin = Double(customMinText).map { s.metricValue(fromDisplayValue: $0, units: units) }
+                            next.customMax = Double(customMaxText).map { s.metricValue(fromDisplayValue: $0, units: units) }
+                            next.limitLow = Double(limitLowText).map { s.metricValue(fromDisplayValue: $0, units: units) }
+                            next.limitHigh = Double(limitHighText).map { s.metricValue(fromDisplayValue: $0, units: units) }
+                        } else {
+                            next.customMin = Double(customMinText)
+                            next.customMax = Double(customMaxText)
+                            next.limitLow = Double(limitLowText)
+                            next.limitHigh = Double(limitHighText)
+                        }
                         let idx = Int(decimalsIndex.rounded())
                         next.customDecimals = idx == 0 ? nil : (idx - 1)
                         onSave(next)
@@ -557,6 +571,26 @@ struct PulseEditGaugeSheet: View {
             .padding(20)
         }
         .background(palette.surface.ignoresSafeArea())
+        .onAppear {
+            guard !didConvertInitialValues else { return }
+            didConvertInitialValues = true
+            let units = session.config.activeUnits
+            if let s = activeSensor {
+                let dec = s.displayDecimals(units)
+                if let cmin = draft.customMin {
+                    customMinText = String(format: "%.\(dec)f", s.displayValue(cmin, units: units))
+                }
+                if let cmax = draft.customMax {
+                    customMaxText = String(format: "%.\(dec)f", s.displayValue(cmax, units: units))
+                }
+                if let llow = draft.limitLow {
+                    limitLowText = String(format: "%.\(dec)f", s.displayValue(llow, units: units))
+                }
+                if let lhigh = draft.limitHigh {
+                    limitHighText = String(format: "%.\(dec)f", s.displayValue(lhigh, units: units))
+                }
+            }
+        }
         .sheet(isPresented: $showSensorPicker) {
             PulseSensorPickerSheet(
                 title: "Choose sensor",
@@ -564,8 +598,12 @@ struct PulseEditGaugeSheet: View {
                 initialSelection: [draft.sensorId],
                 palette: palette
             ) { chosen in
-                if let first = chosen.first {
+                if let first = chosen.first, first != draft.sensorId {
                     draft.sensorId = first
+                    customMinText = ""
+                    customMaxText = ""
+                    limitLowText = ""
+                    limitHighText = ""
                 }
             }
             .environmentObject(session)
@@ -886,106 +924,129 @@ struct PulseDriveView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
     @Environment(\.dismiss) private var dismiss
-    let palette: DCFPalette
+    @Environment(\.colorScheme) private var systemColorScheme
+    private let fallbackPalette: DCFPalette
+
+    init(publisher: TelemetryPublisher, palette: DCFPalette) {
+        self.publisher = publisher
+        self.fallbackPalette = palette
+    }
+
+    private var palette: DCFPalette {
+        DCFPalette.palette(
+            for: session.config.theme.appearanceMode,
+            signalChoice: session.config.theme.activeSignal,
+            driveMode: session.config.theme.activeDriveMode,
+            glassBlur: session.config.theme.isGlassBlurEnabled,
+            systemColorScheme: systemColorScheme
+        )
+    }
 
     var body: some View {
-        ZStack {
-            PulseModeBackdrop(
-                mode: session.config.theme.activeDriveMode,
-                isDark: palette.isDark,
-                elantraNBranding: session.config.theme.isElantraNBrandingEnabled
-            )
+        GeometryReader { outerGeo in
+            let isLandscape = outerGeo.size.width > outerGeo.size.height
+            ZStack {
+                PulseModeBackdrop(
+                    mode: session.config.theme.activeDriveMode,
+                    isDark: palette.isDark,
+                    elantraNBranding: session.config.theme.isElantraNBrandingEnabled
+                )
 
-            VStack(spacing: 12) {
-                // Top indicator dots + Car off badge
-                HStack {
-                    Spacer()
-                    HStack(spacing: 5) {
-                        ForEach(session.config.pages.indices, id: \.self) { i in
-                            Capsule()
-                                .fill(i == session.activePageIndex ? palette.ink : palette.ink3.opacity(0.4))
-                                .frame(width: i == session.activePageIndex ? 16 : 5, height: 5)
+                VStack(spacing: isLandscape ? 8 : 12) {
+                    // Top indicator dots + Car off badge
+                    HStack {
+                        Spacer()
+                        HStack(spacing: 5) {
+                            ForEach(session.config.pages.indices, id: \.self) { i in
+                                Button {
+                                    AldrinHaptics.tap()
+                                    withAnimation { session.activePageIndex = i }
+                                } label: {
+                                    Capsule()
+                                        .fill(i == session.activePageIndex ? palette.ink : palette.ink3.opacity(0.4))
+                                        .frame(width: i == session.activePageIndex ? 16 : 5, height: 5)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(session.lifecycleState.isLiveOrSimulated ? palette.success : palette.ink3)
+                                .frame(width: 7, height: 7)
+                            Text(session.lifecycleState.isLiveOrSimulated ? "Live" : "Car off")
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.ink2)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Capsule().fill(palette.glassFill))
+                        .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.8))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, isLandscape ? 4 : 8)
+
+                    // Swipeable Dashboard Pages in uncluttered Drive layout
+                    TabView(selection: $session.activePageIndex) {
+                        ForEach(Array(session.config.pages.enumerated()), id: \.element.id) { idx, page in
+                            drivePageContent(page, isLandscape: isLandscape)
+                                .tag(idx)
                         }
                     }
-                    Spacer()
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(session.lifecycleState.isLiveOrSimulated ? palette.success : palette.ink3)
-                            .frame(width: 7, height: 7)
-                        Text(session.lifecycleState.isLiveOrSimulated ? "Live" : "Car off")
-                            .font(DCFTypography.label)
-                            .foregroundStyle(palette.ink2)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background(Capsule().fill(palette.glassFill))
-                    .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.8))
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                    .tabViewStyle(.page(indexDisplayMode: .never))
 
-                // Swipeable Dashboard Pages in uncluttered Drive layout
-                TabView(selection: $session.activePageIndex) {
-                    ForEach(Array(session.config.pages.enumerated()), id: \.element.id) { idx, page in
-                        drivePageContent(page)
-                            .tag(idx)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                    // Bottom quick mode bar (`ECO | NRM | SPT | N | exit`)
+                    HStack(spacing: 8) {
+                        ForEach(PulseDriveMode.allCases) { mode in
+                            let active = session.config.theme.activeDriveMode == mode
+                            let btnShape = PulseCardShape(isChamfered: palette.driveMode == .n, cornerRadius: 12)
+                            Button {
+                                AldrinHaptics.tap()
+                                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.25)) {
+                                    session.config.theme.driveMode = mode
+                                    session.config.theme.signal = mode.defaultSignal
+                                }
+                            } label: {
+                                Text(mode.shortCode)
+                                    .font(DCFTypography.urbanist(12, weight: .semibold))
+                                    .italic(mode == .n)
+                                    .tracking(0.9)
+                                    .foregroundStyle(active ? palette.ink : palette.ink2)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: isLandscape ? 38 : 46)
+                                    .background(btnShape.fill(palette.glassFill))
+                                    .overlay(btnShape.stroke(active ? palette.ink : palette.glassEdge, lineWidth: active ? 1.5 : 0.8))
+                            }
+                            .buttonStyle(.plain)
+                        }
 
-                // Bottom quick mode bar (`ECO | NRM | SPT | N | ⊞ exit`)
-                HStack(spacing: 8) {
-                    ForEach(PulseDriveMode.allCases) { mode in
-                        let active = session.config.theme.activeDriveMode == mode
                         Button {
                             AldrinHaptics.tap()
-                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.25)) {
-                                session.config.theme.driveMode = mode
-                                session.config.theme.signal = mode.defaultSignal
-                            }
+                            dismiss()
                         } label: {
-                            Text(mode.shortCode)
-                                .font(DCFTypography.urbanist(12, weight: .semibold))
-                                .italic(mode == .n)
-                                .tracking(0.9)
-                                .foregroundStyle(active ? palette.ink : palette.ink2)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 46)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(palette.glassFill)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(active ? palette.ink : palette.glassEdge, lineWidth: active ? 1.5 : 0.8)
-                                )
+                            let exitShape = PulseCardShape(isChamfered: palette.driveMode == .n, cornerRadius: 12)
+                            Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(palette.ink)
+                                .frame(width: 52, height: isLandscape ? 38 : 46)
+                                .background(exitShape.fill(palette.glassFill))
+                                .overlay(exitShape.stroke(palette.glassEdge, lineWidth: 0.8))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Exit drive view")
                     }
-
-                    Button {
-                        AldrinHaptics.tap()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(palette.ink)
-                            .frame(width: 52, height: 46)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.glassFill))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.glassEdge, lineWidth: 0.8))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Exit drive view")
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, isLandscape ? 6 : 10)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
             }
         }
     }
 
-    private func drivePageContent(_ page: DashboardPage) -> some View {
-        ScrollView {
-            VStack(spacing: 12) {
+    @ViewBuilder
+    private func drivePageContent(_ page: DashboardPage, isLandscape: Bool) -> some View {
+        let units = session.config.activeUnits
+        if isLandscape {
+            HStack(alignment: .top, spacing: 12) {
                 if let hero = page.widgets.first, let heroSensor = session.sensor(for: hero.sensorId) {
                     GaugeCard(
                         widget: hero,
@@ -994,37 +1055,89 @@ struct PulseDriveView: View {
                         peakValue: publisher.snapshot.peaks[hero.sensorId],
                         history: publisher.snapshot.history[hero.sensorId] ?? [],
                         unitSystem: session.config.unitSystem,
+                        units: units,
                         palette: palette,
                         smoothGauges: session.config.theme.smoothGauges,
                         isCustomising: false,
+                        isCompact: true,
                         highlightSignal: true,
                         onEdit: {}
                     )
-                    .frame(minHeight: 210)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
                 let rest = Array(page.widgets.dropFirst().prefix(4))
                 let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-                LazyVGrid(columns: cols, spacing: 10) {
-                    ForEach(rest) { widget in
-                        if let sensor = session.sensor(for: widget.sensorId) {
-                            GaugeCard(
-                                widget: widget,
-                                sensor: sensor,
-                                rawValue: publisher.snapshot.values[widget.sensorId],
-                                peakValue: publisher.snapshot.peaks[widget.sensorId],
-                                history: publisher.snapshot.history[widget.sensorId] ?? [],
-                                unitSystem: session.config.unitSystem,
-                                palette: palette,
-                                smoothGauges: session.config.theme.smoothGauges,
-                                isCustomising: false,
-                                onEdit: {}
-                            )
+                ScrollView {
+                    LazyVGrid(columns: cols, spacing: 10) {
+                        ForEach(rest) { widget in
+                            if let sensor = session.sensor(for: widget.sensorId) {
+                                GaugeCard(
+                                    widget: widget,
+                                    sensor: sensor,
+                                    rawValue: publisher.snapshot.values[widget.sensorId],
+                                    peakValue: publisher.snapshot.peaks[widget.sensorId],
+                                    history: publisher.snapshot.history[widget.sensorId] ?? [],
+                                    unitSystem: session.config.unitSystem,
+                                    units: units,
+                                    palette: palette,
+                                    smoothGauges: session.config.theme.smoothGauges,
+                                    isCustomising: false,
+                                    isCompact: true,
+                                    onEdit: {}
+                                )
+                            }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 16)
+        } else {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let hero = page.widgets.first, let heroSensor = session.sensor(for: hero.sensorId) {
+                        GaugeCard(
+                            widget: hero,
+                            sensor: heroSensor,
+                            rawValue: publisher.snapshot.values[hero.sensorId],
+                            peakValue: publisher.snapshot.peaks[hero.sensorId],
+                            history: publisher.snapshot.history[hero.sensorId] ?? [],
+                            unitSystem: session.config.unitSystem,
+                            units: units,
+                            palette: palette,
+                            smoothGauges: session.config.theme.smoothGauges,
+                            isCustomising: false,
+                            highlightSignal: true,
+                            onEdit: {}
+                        )
+                        .frame(minHeight: 204)
+                    }
+
+                    let rest = Array(page.widgets.dropFirst().prefix(4))
+                    let cols = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+                    LazyVGrid(columns: cols, spacing: 10) {
+                        ForEach(rest) { widget in
+                            if let sensor = session.sensor(for: widget.sensorId) {
+                                GaugeCard(
+                                    widget: widget,
+                                    sensor: sensor,
+                                    rawValue: publisher.snapshot.values[widget.sensorId],
+                                    peakValue: publisher.snapshot.peaks[widget.sensorId],
+                                    history: publisher.snapshot.history[widget.sensorId] ?? [],
+                                    unitSystem: session.config.unitSystem,
+                                    units: units,
+                                    palette: palette,
+                                    smoothGauges: session.config.theme.smoothGauges,
+                                    isCustomising: false,
+                                    onEdit: {}
+                                )
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
         }
     }
 }

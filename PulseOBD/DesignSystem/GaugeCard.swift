@@ -10,6 +10,7 @@ struct GaugeCard: View {
     let peakValue: Double?
     let history: [Double]
     let unitSystem: UnitSystem
+    var units: DetailedUnitPrefs? = nil
     let palette: DCFPalette
     let smoothGauges: Bool
     let isCustomising: Bool
@@ -24,19 +25,22 @@ struct GaugeCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var resolvedUnits: DetailedUnitPrefs {
+        units ?? (unitSystem == .us ? .allUS : .allMetric)
+    }
+
     private var range: ClosedRange<Double> {
-        let base = sensor.displayRange(unitSystem)
-        let lo = widget.customMin ?? base.lowerBound
-        let hi = widget.customMax ?? base.upperBound
+        let lo = sensor.displayValue(widget.customMin ?? sensor.minValue, units: resolvedUnits)
+        let hi = sensor.displayValue(widget.customMax ?? sensor.maxValue, units: resolvedUnits)
         return min(lo, hi)...max(min(lo, hi) + 0.0001, hi)
     }
 
     private var decimals: Int {
-        widget.customDecimals ?? sensor.decimals
+        widget.customDecimals ?? sensor.displayDecimals(resolvedUnits)
     }
 
-    private var displayValue: Double? { rawValue.map { sensor.displayValue($0, unitSystem: unitSystem) } }
-    private var displayPeak: Double? { peakValue.map { sensor.displayValue($0, unitSystem: unitSystem) } }
+    private var displayValue: Double? { rawValue.map { sensor.displayValue($0, units: resolvedUnits) } }
+    private var displayPeak: Double? { peakValue.map { sensor.displayValue($0, units: resolvedUnits) } }
 
     private var normalizedProgress: Double {
         guard let v = displayValue else { return 0 }
@@ -46,7 +50,7 @@ struct GaugeCard: View {
 
     private var cautionFractionStart: Double? {
         if let hi = widget.limitHigh ?? sensor.cautionHigh ?? sensor.criticalHigh {
-            let dh = widget.limitHigh != nil ? hi : sensor.displayValue(hi, unitSystem: unitSystem)
+            let dh = sensor.displayValue(hi, units: resolvedUnits)
             let span = max(0.0001, range.upperBound - range.lowerBound)
             return min(1, max(0, (dh - range.lowerBound) / span))
         }
@@ -55,7 +59,7 @@ struct GaugeCard: View {
 
     private var cautionLowFractionEnd: Double? {
         if let lo = widget.limitLow ?? sensor.cautionLow ?? sensor.criticalLow {
-            let dl = widget.limitLow != nil ? lo : sensor.displayValue(lo, unitSystem: unitSystem)
+            let dl = sensor.displayValue(lo, units: resolvedUnits)
             let span = max(0.0001, range.upperBound - range.lowerBound)
             return min(1, max(0, (dl - range.lowerBound) / span))
         }
@@ -66,8 +70,8 @@ struct GaugeCard: View {
 
     private var statusLevel: StatusLevel {
         guard let raw = rawValue else { return .normal }
-        if let hi = widget.limitHigh, sensor.displayValue(raw, unitSystem: unitSystem) >= hi { return .critical }
-        if let lo = widget.limitLow, sensor.displayValue(raw, unitSystem: unitSystem) <= lo { return .critical }
+        if let hi = widget.limitHigh, raw >= hi { return .critical }
+        if let lo = widget.limitLow, raw <= lo { return .critical }
         if let ch = sensor.criticalHigh, raw >= ch { return .critical }
         if let cl = sensor.criticalLow, raw <= cl { return .critical }
         if let wh = sensor.cautionHigh, raw >= wh { return .caution }
@@ -92,7 +96,7 @@ struct GaugeCard: View {
     }
 
     private var unitLabel: String {
-        sensor.displayUnit(unitSystem)
+        sensor.displayUnit(resolvedUnits)
     }
 
     private var formattedValue: String {
@@ -161,15 +165,18 @@ struct GaugeCard: View {
             .padding(isCompact ? 12 : 14)
             .frame(maxWidth: .infinity, minHeight: tileMinHeight, alignment: .topLeading)
             .background {
-                if palette.glassBlur {
-                    shape
-                        .fill(palette.glassFill)
-                        .background(
-                            shape.fill(palette.isDark ? Material.ultraThinMaterial : Material.regularMaterial)
-                                .opacity(palette.isDark ? 0.52 : 0.72)
-                        )
-                } else {
-                    shape.fill(palette.surface)
+                ZStack {
+                    if palette.glassBlur {
+                        shape.fill(palette.isDark ? Material.ultraThinMaterial : Material.regularMaterial)
+                            .opacity(palette.isDark ? 0.52 : 0.72)
+                    } else {
+                        shape.fill(palette.surface)
+                    }
+                    if statusLevel == .critical {
+                        shape.fill(palette.dangerTint)
+                    } else if palette.glassBlur {
+                        shape.fill(palette.glassFill)
+                    }
                 }
             }
             .overlay(shape.stroke(borderColor, lineWidth: 0.9))
@@ -450,7 +457,7 @@ struct GaugeCard: View {
     // MARK: - Style 5: Sparkline Graph (`01-dash-engine.png`)
 
     private var sparklineContent: some View {
-        let converted = history.map { sensor.displayValue($0, unitSystem: unitSystem) }
+        let converted = history.map { sensor.displayValue($0, units: resolvedUnits) }
         return ZStack {
             VStack(spacing: 14) {
                 ForEach(0..<4, id: \.self) { _ in

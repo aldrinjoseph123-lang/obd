@@ -6,9 +6,9 @@ struct CustomPidsView: View {
 
     @State private var showNewPid = false
     @State private var editingPid: OBDSensor?
-    @State private var exportedJSON: String?
     @State private var showImportAlert = false
     @State private var importText = ""
+    @State private var statusBanner: String?
 
     var body: some View {
         ScrollView {
@@ -74,6 +74,9 @@ struct CustomPidsView: View {
                         Button {
                             AldrinHaptics.tap()
                             session.restoreElantraNPackDefaults()
+                            withAnimation {
+                                statusBanner = "Elantra N PID pack restored to defaults."
+                            }
                         } label: {
                             Text("Restore pack defaults")
                                 .font(DCFTypography.urbanist(14, weight: .medium))
@@ -84,6 +87,20 @@ struct CustomPidsView: View {
                                 .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
                         }
                         .buttonStyle(.plain)
+                    }
+                }
+
+                if let statusBanner {
+                    PulseGlassCard(palette: palette, cornerRadius: 14, padding: 12) {
+                        HStack {
+                            Text(statusBanner)
+                                .font(DCFTypography.appBody)
+                                .foregroundStyle(palette.ink)
+                            Spacer()
+                            Button("Dismiss") { self.statusBanner = nil }
+                                .font(DCFTypography.label)
+                                .foregroundStyle(palette.ink2)
+                        }
                     }
                 }
 
@@ -137,24 +154,29 @@ struct CustomPidsView: View {
             .padding(.top, 8)
         }
         .sheet(isPresented: $showNewPid) {
-            CustomPidFormModal(existing: nil, palette: palette) { created in
+            CustomPidFormModal(existing: nil, palette: palette, onSave: { created in
                 session.config.customPids.append(created)
-            }
+            }, onDelete: nil)
             .environmentObject(session)
         }
         .sheet(item: $editingPid) { pid in
-            CustomPidFormModal(existing: pid, palette: palette) { updated in
+            CustomPidFormModal(existing: pid, palette: palette, onSave: { updated in
                 if let idx = session.config.customPids.firstIndex(where: { $0.id == updated.id }) {
                     session.config.customPids[idx] = updated
                 }
-            }
+            }, onDelete: {
+                session.deleteCustomPid(id: pid.id)
+            })
             .environmentObject(session)
         }
         .alert("Import configuration JSON", isPresented: $showImportAlert) {
             TextField("Paste exported JSON", text: $importText)
             Button("Cancel", role: .cancel) { importText = "" }
             Button("Import") {
-                _ = session.importBackupJSON(importText)
+                let ok = session.importBackupJSON(importText)
+                withAnimation {
+                    statusBanner = ok ? "Configuration imported successfully." : "Invalid JSON — import failed."
+                }
                 importText = ""
             }
         }
@@ -168,6 +190,7 @@ private struct CustomPidFormModal: View {
     let existing: OBDSensor?
     let palette: DCFPalette
     let onSave: (OBDSensor) -> Void
+    let onDelete: (() -> Void)?
 
     @State private var name: String
     @State private var shortLabel: String
@@ -175,6 +198,7 @@ private struct CustomPidFormModal: View {
     @State private var command: String
     @State private var formula: String
     @State private var unit: String
+    @State private var unitKind: UnitKind
     @State private var category: SensorCategory
     @State private var minStr: String
     @State private var maxStr: String
@@ -182,16 +206,18 @@ private struct CustomPidFormModal: View {
     @State private var fastPolling = true
     @State private var testStatus: String?
 
-    init(existing: OBDSensor?, palette: DCFPalette, onSave: @escaping (OBDSensor) -> Void) {
+    init(existing: OBDSensor?, palette: DCFPalette, onSave: @escaping (OBDSensor) -> Void, onDelete: (() -> Void)?) {
         self.existing = existing
         self.palette = palette
         self.onSave = onSave
+        self.onDelete = onDelete
         _name = State(initialValue: existing?.name ?? "")
         _shortLabel = State(initialValue: existing?.shortLabel ?? "")
         _header = State(initialValue: existing?.header ?? "7E0")
         _command = State(initialValue: existing?.command ?? "220101")
         _formula = State(initialValue: existing?.formula ?? "A")
         _unit = State(initialValue: existing?.unit ?? "")
+        _unitKind = State(initialValue: existing?.unitKind ?? .none)
         _category = State(initialValue: existing?.category ?? .custom)
         _minStr = State(initialValue: String(format: "%.0f", existing?.minValue ?? 0))
         _maxStr = State(initialValue: String(format: "%.0f", existing?.maxValue ?? 100))
@@ -227,10 +253,36 @@ private struct CustomPidFormModal: View {
                                 Text(c.rawValue).tag(c)
                             }
                         }
+                        .pickerStyle(.menu)
+                        .tint(palette.ink)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.line, lineWidth: 1))
                     }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Unit conversion")
+                        .font(DCFTypography.label)
+                        .foregroundStyle(palette.ink2)
+                    Picker("Unit conversion", selection: $unitKind) {
+                        Text("Fixed (as entered)").tag(UnitKind.none)
+                        Text("Temperature (°C / °F)").tag(UnitKind.tempC)
+                        Text("Boost (bar / psi / kPa)").tag(UnitKind.boostKpa)
+                        Text("Pressure (kPa / bar / psi)").tag(UnitKind.pressureKpa)
+                        Text("Speed (km/h / mph)").tag(UnitKind.speedKmh)
+                        Text("RPM").tag(UnitKind.rpm)
+                        Text("Percent (%)").tag(UnitKind.percent)
+                        Text("Voltage (V)").tag(UnitKind.voltage)
+                        Text("Angle (°)").tag(UnitKind.degrees)
+                        Text("Torque (N·m / lb·ft)").tag(UnitKind.torqueNm)
+                    }
+                    .pickerStyle(.menu)
+                    .tint(palette.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .frame(height: 44)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.line, lineWidth: 1))
                 }
 
                 HStack(spacing: 10) {
@@ -280,6 +332,17 @@ private struct CustomPidFormModal: View {
                 .buttonStyle(.plain)
 
                 HStack {
+                    if let onDelete {
+                        Button(role: .destructive) {
+                            AldrinHaptics.tap()
+                            onDelete()
+                            dismiss()
+                        } label: {
+                            Text("Delete")
+                                .font(DCFTypography.appBody)
+                                .foregroundStyle(palette.danger)
+                        }
+                    }
                     Spacer()
                     Button("Cancel") { dismiss() }
                         .font(DCFTypography.appBody)
@@ -329,7 +392,7 @@ private struct CustomPidFormModal: View {
             header: header.uppercased(),
             formula: formula.isEmpty ? "A" : formula,
             unit: unit,
-            unitKind: existing?.unitKind ?? .none,
+            unitKind: unitKind,
             category: category,
             minValue: min(lo, hi),
             maxValue: max(lo + 1, hi),

@@ -13,6 +13,7 @@ final class SessionManager: ObservableObject {
     @Published var activePageIndex: Int = 0
     @Published var isCustomisingDashboard: Bool = false
     @Published var isShowingConnectionSheet: Bool = false
+    @Published var extraMonitoredSensorIds: Set<String> = []
 
     @Published private(set) var lifecycleState: SessionLifecycleState = .idle
     @Published private(set) var handshakePhase: HandshakePhase = .unconfigured
@@ -308,6 +309,8 @@ final class SessionManager: ObservableObject {
 
     private func pollCycle(client: ELM327Client, recorder: TripRecorder) async {
         var neededIds = Set(currentPage?.widgets.map(\.sensorId) ?? [])
+        neededIds.formUnion(config.activeLiveGraphSeriesIds)
+        neededIds.formUnion(extraMonitoredSensorIds)
         for alert in config.alerts where alert.enabled {
             neededIds.insert(alert.sensorId)
         }
@@ -627,14 +630,15 @@ final class SessionManager: ObservableObject {
     // MARK: - Alerts & Config Management
 
     private func evaluateAlerts(snapshot: TelemetrySnapshot) {
+        let units = config.activeUnits
         var nextActive: [String: String] = [:]
         for rule in config.alerts where rule.enabled {
             guard let val = snapshot.values[rule.sensorId], let s = sensor(for: rule.sensorId) else { continue }
             var breached: String?
             if let hi = rule.limitHigh, val >= hi {
-                breached = "\(s.shortLabel) high: \(s.formatValue(val, unitSystem: config.unitSystem)) \(s.displayUnit(config.unitSystem))"
+                breached = "\(s.shortLabel) high: \(s.formatValue(val, units: units)) \(s.displayUnit(units))"
             } else if let lo = rule.limitLow, val <= lo {
-                breached = "\(s.shortLabel) low: \(s.formatValue(val, unitSystem: config.unitSystem)) \(s.displayUnit(config.unitSystem))"
+                breached = "\(s.shortLabel) low: \(s.formatValue(val, units: units)) \(s.displayUnit(units))"
             }
             if let msg = breached {
                 nextActive[rule.id] = msg
@@ -650,7 +654,27 @@ final class SessionManager: ObservableObject {
                 }
             }
         }
+        if config.theme.isWarnOutOfRangeEnabled {
+            for s in allSensors {
+                guard let val = snapshot.values[s.id] else { continue }
+                let id = "range_\(s.id)"
+                if nextActive[id] != nil { continue }
+                if let ch = s.criticalHigh, val >= ch {
+                    nextActive[id] = "\(s.shortLabel) critical: \(s.formatValue(val, units: units)) \(s.displayUnit(units))"
+                } else if let cl = s.criticalLow, val <= cl {
+                    nextActive[id] = "\(s.shortLabel) critical: \(s.formatValue(val, units: units)) \(s.displayUnit(units))"
+                }
+            }
+        }
         activeAlertMessages = nextActive
+    }
+
+    func deleteAlertRule(id: String) {
+        config.alerts.removeAll { $0.id == id }
+    }
+
+    func deleteCustomPid(id: String) {
+        config.customPids.removeAll { $0.id == id }
     }
 
     func resetPeaks() {

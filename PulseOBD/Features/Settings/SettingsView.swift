@@ -12,8 +12,13 @@ struct SettingsView: View {
     @State private var showRestorePagesConfirm = false
     @State private var showResetAllConfirm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.verticalSizeClass) private var vSizeClass
 
-    private let twoCols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private var driveGridColumns: [GridItem] {
+        let count = (vSizeClass == .compact || hSizeClass == .regular) ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    }
 
     private var detailedUnits: DetailedUnitPrefs {
         session.config.activeUnits
@@ -89,11 +94,11 @@ struct SettingsView: View {
         PulseGlassCard(palette: palette, cornerRadius: 20, padding: 16) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 10) {
-                    presetPill("All metric", active: session.config.unitSystem == .metric) {
+                    presetPill("All metric", active: detailedUnits == .allMetric) {
                         session.config.unitSystem = .metric
                         session.config.detailedUnits = .allMetric
                     }
-                    presetPill("All US", active: session.config.unitSystem == .us) {
+                    presetPill("All US", active: detailedUnits == .allUS) {
                         session.config.unitSystem = .us
                         session.config.detailedUnits = .allUS
                     }
@@ -159,24 +164,22 @@ struct SettingsView: View {
             Text(title)
                 .font(DCFTypography.urbanist(14, weight: .regular))
                 .foregroundStyle(palette.ink)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(options, id: \.self) { opt in
-                        let active = selected == opt
-                        Button {
-                            AldrinHaptics.select()
-                            onSelect(opt)
-                        } label: {
-                            Text(opt)
-                                .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
-                                .foregroundStyle(active ? palette.onAction : palette.ink2)
-                                .padding(.horizontal, 14)
-                                .frame(height: 34)
-                                .background(Capsule().fill(active ? palette.action : palette.surface2))
-                                .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.8))
-                        }
-                        .buttonStyle(.plain)
+            PulseFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(options, id: \.self) { opt in
+                    let active = selected == opt
+                    Button {
+                        AldrinHaptics.select()
+                        onSelect(opt)
+                    } label: {
+                        Text(opt)
+                            .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
+                            .foregroundStyle(active ? palette.onAction : palette.ink2)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .background(Capsule().fill(active ? palette.action : palette.surface2))
+                            .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.8))
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -189,7 +192,7 @@ struct SettingsView: View {
     // MARK: - 2. Drive Mode Grid (`11-settings-drivemode-display.png`)
 
     private var driveModeGrid: some View {
-        LazyVGrid(columns: twoCols, spacing: 12) {
+        LazyVGrid(columns: driveGridColumns, spacing: 12) {
             ForEach(PulseDriveMode.allCases) { mode in
                 let isSelected = session.config.theme.activeDriveMode == mode
                 let titleColor: Color = palette.isDark ? .white : Color(dcfString: "#111214")

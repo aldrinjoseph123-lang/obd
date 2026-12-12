@@ -127,14 +127,17 @@ struct AppCoordinatorView: View {
                 )
             }
             .toolbar(.hidden, for: .navigationBar)
-            .gesture(
-                DragGesture(minimumDistance: 24)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 20)
                     .onEnded { val in
-                        if val.startLocation.x < 36 && val.translation.width > 56 {
+                        let dx = val.translation.width
+                        let dy = val.translation.height
+                        guard abs(dx) > abs(dy) * 1.6 else { return }
+                        if val.startLocation.x < 40 && dx > 56 && !showDrawer {
                             withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
                                 showDrawer = true
                             }
-                        } else if showDrawer && val.translation.width < -56 {
+                        } else if showDrawer && dx < -56 {
                             withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.25)) {
                                 showDrawer = false
                             }

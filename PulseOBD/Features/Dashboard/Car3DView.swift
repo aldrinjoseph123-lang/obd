@@ -12,7 +12,23 @@ struct Car3DView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var publisher: TelemetryPublisher
     @Environment(\.dismiss) private var dismiss
-    let palette: DCFPalette
+    @Environment(\.colorScheme) private var systemColorScheme
+    private let fallbackPalette: DCFPalette
+
+    init(publisher: TelemetryPublisher, palette: DCFPalette) {
+        self.publisher = publisher
+        self.fallbackPalette = palette
+    }
+
+    private var palette: DCFPalette {
+        DCFPalette.palette(
+            for: session.config.theme.appearanceMode,
+            signalChoice: session.config.theme.activeSignal,
+            driveMode: session.config.theme.activeDriveMode,
+            glassBlur: session.config.theme.isGlassBlurEnabled,
+            systemColorScheme: systemColorScheme
+        )
+    }
 
     @State private var renderMode: RenderMode = .model3D
     @State private var scene: SCNScene?
@@ -27,130 +43,97 @@ struct Car3DView: View {
     ]
 
     var body: some View {
-        ZStack {
-            PulseModeBackdrop(
-                mode: session.config.theme.activeDriveMode,
-                isDark: palette.isDark,
-                elantraNBranding: session.config.theme.isElantraNBrandingEnabled
-            )
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            let isCompactHeight = geo.size.height < 720
+            ZStack {
+                PulseModeBackdrop(
+                    mode: session.config.theme.activeDriveMode,
+                    isDark: palette.isDark,
+                    elantraNBranding: session.config.theme.isElantraNBrandingEnabled
+                )
 
-            VStack(spacing: 0) {
-                // Top Header (`[←] Vehicle status / Not connected   [3D | Photo]`)
-                HStack(spacing: 12) {
-                    Button {
-                        AldrinHaptics.tap()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "arrow.left")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(palette.ink)
-                            .frame(width: 40, height: 40)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Vehicle status")
-                            .font(DCFTypography.urbanist(18, weight: .regular))
-                            .foregroundStyle(palette.ink)
-                        Text(isLive ? "Live ECU telemetry" : "Not connected")
-                            .font(DCFTypography.urbanist(12, weight: .regular))
-                            .foregroundStyle(palette.ink2)
-                    }
-
-                    Spacer()
-
-                    HStack(spacing: 2) {
-                        ForEach(RenderMode.allCases) { mode in
-                            let active = renderMode == mode
-                            Button {
-                                AldrinHaptics.tap()
-                                renderMode = mode
-                            } label: {
-                                Text(mode.rawValue)
-                                    .font(DCFTypography.urbanist(13, weight: .medium))
-                                    .foregroundStyle(active ? palette.onAction : palette.ink2)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 32)
-                                    .background(Capsule().fill(active ? palette.action : Color.clear))
-                            }
-                            .buttonStyle(.plain)
+                VStack(spacing: 0) {
+                    // Top Header (`[←] Vehicle status / Not connected   [3D | Photo]`)
+                    HStack(spacing: 12) {
+                        Button {
+                            AldrinHaptics.tap()
+                            dismiss()
+                        } label: {
+                            Image(systemName: "arrow.left")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(palette.ink)
+                                .frame(width: 40, height: 40)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Back")
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Vehicle status")
+                                .font(DCFTypography.urbanist(18, weight: .regular))
+                                .foregroundStyle(palette.ink)
+                                .lineLimit(1)
+                            Text(isLive ? "Live ECU telemetry" : "Not connected")
+                                .font(DCFTypography.urbanist(12, weight: .regular))
+                                .foregroundStyle(palette.ink2)
+                                .lineLimit(1)
+                        }
+
+                        Spacer()
+
+                        HStack(spacing: 2) {
+                            ForEach(RenderMode.allCases) { mode in
+                                let active = renderMode == mode
+                                Button {
+                                    AldrinHaptics.tap()
+                                    renderMode = mode
+                                } label: {
+                                    Text(mode.rawValue)
+                                        .font(DCFTypography.urbanist(13, weight: .medium))
+                                        .foregroundStyle(active ? palette.onAction : palette.ink2)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 32)
+                                        .background(Capsule().fill(active ? palette.action : Color.clear))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(3)
+                        .background(Capsule().fill(palette.glassFill))
+                        .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
                     }
-                    .padding(3)
-                    .background(Capsule().fill(palette.glassFill))
-                    .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
 
-                Spacer(minLength: 10)
-
-                // Center Car Stage with concentric halo rings + `No live data` pill
-                ZStack {
-                    if renderMode == .model3D {
-                        TurntableRingsOverlay(accent: palette.accent, isDark: palette.isDark)
-                            .frame(height: 220)
-                    }
-
-                    if let scene {
-                        ElantraSceneView(
-                            scene: scene,
-                            carStatus: status,
-                            isPhotoAngle: renderMode == .photo
-                        )
-                        .frame(height: 270)
-                    } else if let loadError {
-                        DCFWarningCard(
-                            isCritical: false,
-                            cause: "Car model unavailable",
-                            impact: loadError,
-                            actionTitle: nil,
-                            palette: palette
-                        )
-                        .padding(.horizontal, 24)
+                    if isLandscape {
+                        HStack(alignment: .center, spacing: 16) {
+                            carStage(stageHeight: max(180, geo.size.height - 130))
+                                .frame(maxWidth: .infinity)
+                            ScrollView {
+                                bodyMatrix
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    } else if isCompactHeight {
+                        ScrollView {
+                            VStack(spacing: 12) {
+                                carStage(stageHeight: 205)
+                                bodyMatrix
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 16)
+                            }
+                        }
                     } else {
-                        ZStack {
-                            ElantraNSideArtwork(
-                                accentColor: palette.accent,
-                                inkColor: palette.ink,
-                                showLiveryStripe: false
-                            )
-                            .padding(.horizontal, 48)
-                            .opacity(0.65)
-                            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-                                ProgressView()
-                                    .tint(palette.ink2)
-                            }
-                        }
-                        .frame(height: 270)
+                        Spacer(minLength: 10)
+                        carStage(stageHeight: 270)
+                        Spacer(minLength: 14)
+                        bodyMatrix
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 16)
                     }
                 }
-
-                Text(isLive ? "ECU body status active" : "No live data")
-                    .font(DCFTypography.urbanist(12, weight: .medium))
-                    .foregroundStyle(palette.ink)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(palette.isDark ? Color.black.opacity(0.60) : Color.white.opacity(0.80)))
-                    .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.8))
-                    .padding(.top, 8)
-
-                Spacer(minLength: 14)
-
-                // Bottom 2x4 Body/Chassis Telemetry Matrix
-                LazyVGrid(columns: gridCols, spacing: 10) {
-                    bodyCard("HEADLIGHTS", value: isLive ? headlightsText : "—")
-                    bodyCard("INDICATORS", value: isLive ? indicatorsText : "—")
-                    bodyCard("BRAKE PEDAL", value: isLive ? (status.brake ? "Pressed" : "Released") : "—")
-                    bodyCard("HANDBRAKE", value: isLive ? (status.handbrake ? "Engaged" : "Off") : "—")
-                    bodyCard("DOORS", value: isLive ? doorsText : "—")
-                    bodyCard("TRUNK", value: isLive ? (status.trunk ? "Open" : "Closed") : "—")
-                    bodyCard("HOOD", value: isLive ? (status.hood ? "Open" : "Closed") : "—")
-                    bodyCard("TYRES FL · FR · RL · RR", value: isLive ? "35 · 35 · 34 · 34" : "—")
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -159,6 +142,71 @@ struct Car3DView: View {
             if !isInTests && scene == nil && loadError == nil {
                 loadCarModel()
             }
+        }
+    }
+
+    private func carStage(stageHeight: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            ZStack {
+                if renderMode == .model3D {
+                    TurntableRingsOverlay(accent: palette.accent, isDark: palette.isDark)
+                        .frame(height: stageHeight * 0.8)
+                }
+
+                if let scene {
+                    ElantraSceneView(
+                        scene: scene,
+                        carStatus: status,
+                        isPhotoAngle: renderMode == .photo
+                    )
+                    .frame(height: stageHeight)
+                } else if let loadError {
+                    DCFWarningCard(
+                        isCritical: false,
+                        cause: "Car model unavailable",
+                        impact: loadError,
+                        actionTitle: nil,
+                        palette: palette
+                    )
+                    .padding(.horizontal, 24)
+                } else {
+                    ZStack {
+                        ElantraNSideArtwork(
+                            accentColor: palette.accent,
+                            inkColor: palette.ink,
+                            showLiveryStripe: false
+                        )
+                        .padding(.horizontal, 48)
+                        .opacity(0.65)
+                        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                            ProgressView()
+                                .tint(palette.ink2)
+                        }
+                    }
+                    .frame(height: stageHeight)
+                }
+            }
+
+            Text(isLive ? "ECU body status active" : "No live data")
+                .font(DCFTypography.urbanist(12, weight: .medium))
+                .foregroundStyle(palette.ink)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(palette.isDark ? Color.black.opacity(0.60) : Color.white.opacity(0.80)))
+                .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.8))
+        }
+    }
+
+    private var bodyMatrix: some View {
+        LazyVGrid(columns: gridCols, spacing: 10) {
+            bodyCard("HEADLIGHTS", value: isLive ? headlightsText : "—")
+            bodyCard("INDICATORS", value: isLive ? indicatorsText : "—")
+            bodyCard("BRAKE PEDAL", value: isLive ? (status.brake ? "Pressed" : "Released") : "—")
+            bodyCard("HANDBRAKE", value: isLive ? (status.handbrake ? "Engaged" : "Off") : "—")
+            bodyCard("DOORS", value: isLive ? doorsText : "—")
+            bodyCard("TRUNK", value: isLive ? (status.trunk ? "Open" : "Closed") : "—")
+            bodyCard("HOOD", value: isLive ? (status.hood ? "Open" : "Closed") : "—")
+            bodyCard("TYRES FL · FR · RL · RR", value: isLive ? "35 · 35 · 34 · 34" : "—")
         }
     }
 

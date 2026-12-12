@@ -7,14 +7,30 @@ struct DashboardView: View {
     let palette: DCFPalette
     var onOpenSensorInGraphs: ((String) -> Void)? = nil
 
-    @State private var detailWidget: DashboardWidget?
-    @State private var editingWidget: DashboardWidget?
-    @State private var showAddGaugePicker = false
-    @State private var showPageSettings = false
+    private enum DashSheet: Identifiable {
+        case detail(DashboardWidget)
+        case edit(DashboardWidget)
+        case addGauge
+        case pageSettings
+
+        var id: String {
+            switch self {
+            case .detail(let w): return "detail_\(w.id)"
+            case .edit(let w): return "edit_\(w.id)"
+            case .addGauge: return "addGauge"
+            case .pageSettings: return "pageSettings"
+            }
+        }
+    }
+
+    @State private var activeSheet: DashSheet?
+    @State private var pendingSheet: DashSheet?
     @State private var showAddPagePrompt = false
     @State private var newPageTitle = ""
     @Namespace private var pageTabNS
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.verticalSizeClass) private var vSizeClass
 
     var body: some View {
         ScrollView {
@@ -33,7 +49,7 @@ struct DashboardView: View {
                             actionTitle: "Add gauge",
                             palette: palette
                         ) {
-                            showAddGaugePicker = true
+                            activeSheet = .addGauge
                         }
                     } else {
                         adaptiveBentoGrid(for: page)
@@ -50,45 +66,52 @@ struct DashboardView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
         }
-        .sheet(item: $detailWidget) { widget in
-            PulseTileDetailSheet(
-                publisher: publisher,
-                widget: widget,
-                palette: palette,
-                onEdit: { editingWidget = widget },
-                onOpenInGraph: { sensorId in onOpenSensorInGraphs?(sensorId) }
-            )
-            .environmentObject(session)
-        }
-        .sheet(item: $editingWidget) { widget in
-            PulseEditGaugeSheet(
-                widget: widget,
-                pageColumns: session.currentPage?.columns ?? 2,
-                palette: palette,
-                onSave: { saveEditedWidget($0) },
-                onDelete: { deleteWidget(widget) }
-            )
-            .environmentObject(session)
-        }
-        .sheet(isPresented: $showAddGaugePicker) {
-            PulseSensorPickerSheet(
-                title: "Add gauge",
-                multiSelect: true,
-                initialSelection: [],
-                palette: palette
-            ) { selectedIds in
-                addGauges(selectedIds)
+        .sheet(item: $activeSheet, onDismiss: {
+            if let next = pendingSheet {
+                pendingSheet = nil
+                activeSheet = next
             }
-            .environmentObject(session)
-        }
-        .sheet(isPresented: $showPageSettings) {
-            if let page = session.currentPage {
-                PulsePageSettingsSheet(
-                    page: page,
-                    pageIndex: session.activePageIndex,
-                    palette: palette
+        }) { sheet in
+            switch sheet {
+            case .detail(let widget):
+                PulseTileDetailSheet(
+                    publisher: publisher,
+                    widget: widget,
+                    palette: palette,
+                    onEdit: {
+                        pendingSheet = .edit(widget)
+                    },
+                    onOpenInGraph: { sensorId in onOpenSensorInGraphs?(sensorId) }
                 )
                 .environmentObject(session)
+            case .edit(let widget):
+                PulseEditGaugeSheet(
+                    widget: widget,
+                    pageColumns: session.currentPage?.columns ?? 2,
+                    palette: palette,
+                    onSave: { saveEditedWidget($0) },
+                    onDelete: { deleteWidget(widget) }
+                )
+                .environmentObject(session)
+            case .addGauge:
+                PulseSensorPickerSheet(
+                    title: "Add gauge",
+                    multiSelect: true,
+                    initialSelection: [],
+                    palette: palette
+                ) { selectedIds in
+                    addGauges(selectedIds)
+                }
+                .environmentObject(session)
+            case .pageSettings:
+                if let page = session.currentPage {
+                    PulsePageSettingsSheet(
+                        page: page,
+                        pageIndex: session.activePageIndex,
+                        palette: palette
+                    )
+                    .environmentObject(session)
+                }
             }
         }
         .alert("New page", isPresented: $showAddPagePrompt) {
@@ -168,8 +191,9 @@ struct DashboardView: View {
     private func formattedMetric(_ sensorId: String, suffix: String) -> String {
         guard let raw = publisher.snapshot.values[sensorId],
               let sensor = session.sensor(for: sensorId) else { return "—" }
-        let formatted = sensor.formatValue(raw, unitSystem: session.config.unitSystem)
-        let unit = sensor.displayUnit(session.config.unitSystem)
+        let units = session.config.activeUnits
+        let formatted = sensor.formatValue(raw, units: units)
+        let unit = sensor.displayUnit(units)
         return "\(formatted) \(unit.isEmpty ? suffix : unit)"
     }
 
@@ -298,7 +322,7 @@ struct DashboardView: View {
             if session.isCustomisingDashboard {
                 HStack(spacing: 6) {
                     roundIconBtn(systemName: "slider.horizontal.3", label: "Page settings") {
-                        showPageSettings = true
+                        activeSheet = .pageSettings
                     }
                     roundIconBtn(systemName: "plus", label: "Add page") {
                         showAddPagePrompt = true
@@ -364,7 +388,10 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func adaptiveBentoGrid(for page: DashboardPage) -> some View {
-        let maxCols = max(1, min(4, page.columns))
+        let baseCols = max(1, min(4, page.columns))
+        let maxCols = (vSizeClass == .compact || hSizeClass == .regular)
+            ? max(3, min(4, baseCols + 1))
+            : baseCols
         let rows = packWidgetsIntoRows(page.widgets, columns: maxCols)
 
         VStack(spacing: 10) {
@@ -435,14 +462,15 @@ struct DashboardView: View {
                 peakValue: publisher.snapshot.peaks[widget.sensorId],
                 history: publisher.snapshot.history[widget.sensorId] ?? [],
                 unitSystem: session.config.unitSystem,
+                units: session.config.activeUnits,
                 palette: palette,
                 smoothGauges: session.config.theme.smoothGauges,
                 isCustomising: session.isCustomisingDashboard,
                 isCompact: compact,
                 onMoveBack: (idx != nil && idx! > 0) ? { moveWidget(widget, offset: -1) } : nil,
                 onMoveForward: (idx != nil && idx! < page.widgets.count - 1) ? { moveWidget(widget, offset: 1) } : nil,
-                onDrillDown: { detailWidget = widget },
-                onEdit: { editingWidget = widget }
+                onDrillDown: { activeSheet = .detail(widget) },
+                onEdit: { activeSheet = .edit(widget) }
             )
         }
     }
@@ -450,7 +478,7 @@ struct DashboardView: View {
     private var addGaugeButtonRow: some View {
         Button {
             AldrinHaptics.tap()
-            showAddGaugePicker = true
+            activeSheet = .addGauge
         } label: {
             PulseGlassCard(palette: palette, cornerRadius: 18, padding: 14) {
                 HStack(spacing: 8) {

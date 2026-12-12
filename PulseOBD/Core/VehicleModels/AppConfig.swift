@@ -163,6 +163,7 @@ struct ThemePrefs: Codable, Equatable, Sendable {
     var elantraNBranding: Bool? = nil
     var glassBlur: Bool? = nil
     var openInDriveView: Bool? = nil
+    var warnOutOfRange: Bool? = nil
     var shiftLight: Bool = true
     var shiftFlash: Bool = true
     var shiftRpm: Double = 6500
@@ -187,6 +188,10 @@ struct ThemePrefs: Codable, Equatable, Sendable {
 
     var shouldOpenInDriveView: Bool {
         openInDriveView ?? false
+    }
+
+    var isWarnOutOfRangeEnabled: Bool {
+        warnOutOfRange ?? true
     }
 }
 

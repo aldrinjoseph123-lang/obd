@@ -140,6 +140,121 @@ struct OBDSensor: Identifiable, Codable, Hashable, Sendable {
         let dv = displayValue(v, unitSystem: unitSystem)
         return String(format: "%.\(decimals)f", dv)
     }
+
+    // MARK: - Granular DetailedUnitPrefs Support (Settings Units Parity)
+
+    func displayValue(_ metricValue: Double, units: DetailedUnitPrefs) -> Double {
+        switch unitKind {
+        case .speedKmh:
+            return units.speed == "mph" ? metricValue * 0.621371 : metricValue
+        case .tempC:
+            return units.temperature == "°F" ? metricValue * 9.0 / 5.0 + 32.0 : metricValue
+        case .boostKpa:
+            switch units.boost {
+            case "bar": return metricValue * 0.01
+            case "psi": return metricValue * 0.1450377
+            default: return metricValue
+            }
+        case .pressureKpa:
+            switch units.otherPressures {
+            case "bar": return metricValue * 0.01
+            case "psi": return metricValue * 0.1450377
+            default: return metricValue
+            }
+        case .gramsPerSec:
+            return units.airFlow == "lb/min" ? metricValue * 0.13227736 : metricValue
+        case .torqueNm:
+            return (units.torque == "lb·ft" || units.torque == "lb-ft") ? metricValue * 0.737562 : metricValue
+        case .litersPerHour:
+            return units.fuelVolume == "US gallons" ? metricValue * 0.264172 : metricValue
+        default:
+            return metricValue
+        }
+    }
+
+    func metricValue(fromDisplayValue displayVal: Double, units: DetailedUnitPrefs) -> Double {
+        switch unitKind {
+        case .speedKmh:
+            return units.speed == "mph" ? displayVal / 0.621371 : displayVal
+        case .tempC:
+            return units.temperature == "°F" ? (displayVal - 32.0) * 5.0 / 9.0 : displayVal
+        case .boostKpa:
+            switch units.boost {
+            case "bar": return displayVal * 100.0
+            case "psi": return displayVal / 0.1450377
+            default: return displayVal
+            }
+        case .pressureKpa:
+            switch units.otherPressures {
+            case "bar": return displayVal * 100.0
+            case "psi": return displayVal / 0.1450377
+            default: return displayVal
+            }
+        case .gramsPerSec:
+            return units.airFlow == "lb/min" ? displayVal / 0.13227736 : displayVal
+        case .torqueNm:
+            return (units.torque == "lb·ft" || units.torque == "lb-ft") ? displayVal / 0.737562 : displayVal
+        case .litersPerHour:
+            return units.fuelVolume == "US gallons" ? displayVal / 0.264172 : displayVal
+        default:
+            return displayVal
+        }
+    }
+
+    func displayUnit(_ units: DetailedUnitPrefs) -> String {
+        switch unitKind {
+        case .speedKmh:
+            return units.speed == "mph" ? "mph" : "km/h"
+        case .tempC:
+            return units.temperature == "°F" ? "°F" : "°C"
+        case .boostKpa:
+            return units.boost
+        case .pressureKpa:
+            return units.otherPressures
+        case .gramsPerSec:
+            return units.airFlow == "lb/min" ? "lb/min" : "g/s"
+        case .torqueNm:
+            return (units.torque == "lb·ft" || units.torque == "lb-ft") ? "lb·ft" : "N·m"
+        case .litersPerHour:
+            return units.fuelVolume == "US gallons" ? "gal/h" : "L/h"
+        default:
+            return unit
+        }
+    }
+
+    func displayDecimals(_ units: DetailedUnitPrefs) -> Int {
+        switch unitKind {
+        case .boostKpa:
+            switch units.boost {
+            case "bar": return 2
+            case "psi": return 1
+            default: return 0
+            }
+        case .pressureKpa:
+            switch units.otherPressures {
+            case "bar": return 2
+            case "psi": return 1
+            default: return decimals
+            }
+        case .gramsPerSec:
+            return units.airFlow == "lb/min" ? 2 : decimals
+        default:
+            return decimals
+        }
+    }
+
+    func displayRange(_ units: DetailedUnitPrefs) -> ClosedRange<Double> {
+        let lo = displayValue(minValue, units: units)
+        let hi = displayValue(maxValue, units: units)
+        return min(lo, hi)...max(lo, hi)
+    }
+
+    func formatValue(_ metricValue: Double?, units: DetailedUnitPrefs, decimalsOverride: Int? = nil) -> String {
+        guard let v = metricValue, v.isFinite else { return "—" }
+        let dv = displayValue(v, units: units)
+        let dec = decimalsOverride ?? displayDecimals(units)
+        return String(format: "%.\(dec)f", dv)
+    }
 }
 
 enum SensorCatalog {

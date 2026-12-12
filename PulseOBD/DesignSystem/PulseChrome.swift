@@ -157,7 +157,7 @@ struct PulsePersistentHeader: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button(action: {
                 AldrinHaptics.tap()
                 onOpenDrawer()
@@ -165,7 +165,7 @@ struct PulsePersistentHeader: View {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(palette.ink)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 38, height: 38)
                     .background(controlBackground(capsule: palette.driveMode != .n))
             }
             .buttonStyle(.plain)
@@ -180,10 +180,11 @@ struct PulsePersistentHeader: View {
 
             if let title, !title.isEmpty {
                 Text(title)
-                    .font(DCFTypography.urbanist(19, weight: .medium))
+                    .font(DCFTypography.urbanist(18, weight: .medium))
                     .foregroundStyle(palette.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.72)
+                    .truncationMode(.tail)
             }
 
             Spacer(minLength: 4)
@@ -192,16 +193,17 @@ struct PulsePersistentHeader: View {
                 AldrinHaptics.tap()
                 onTapMode()
             }) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(driveMode.dotColor(isDark: palette.isDark))
                         .frame(width: 8, height: 8)
                     Text(driveMode.rawValue)
                         .font(DCFTypography.urbanist(11, weight: .medium))
-                        .tracking(0.8)
+                        .tracking(0.6)
                         .foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .frame(height: 36)
                 .background(controlBackground(capsule: palette.driveMode != .n))
             }
@@ -212,16 +214,18 @@ struct PulsePersistentHeader: View {
                 AldrinHaptics.tap()
                 onTapStatus()
             }) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Circle()
                         .fill(statusDotColor)
                         .frame(width: 7, height: 7)
                     Text(statusDisplayLabel)
-                        .font(DCFTypography.urbanist(12, weight: .regular))
+                        .font(DCFTypography.urbanist(11.5, weight: .regular))
                         .foregroundStyle(palette.ink2)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .truncationMode(.tail)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .frame(height: 36)
                 .background(controlBackground(capsule: palette.driveMode != .n))
             }
@@ -236,7 +240,7 @@ struct PulsePersistentHeader: View {
                     Image(systemName: "viewfinder")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(palette.ink)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 38, height: 38)
                         .background(controlBackground(capsule: palette.driveMode != .n))
                 }
                 .buttonStyle(.plain)
@@ -285,117 +289,132 @@ struct PulseDrawerOverlay: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            if isPresented {
-                Color.black.opacity(0.50)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
-                            isPresented = false
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 10) {
-                            Text(elantraNBranding ? "ELANTRA" : "PULSEOBD")
-                                .font(DCFTypography.urbanist(20, weight: .light).italic())
-                                .tracking(4)
-                                .foregroundStyle(palette.ink)
-                            if elantraNBranding {
-                                PulseNMonogram(
-                                    accentColor: driveMode.dotColor(isDark: palette.isDark),
-                                    isDark: palette.isDark
-                                )
+        GeometryReader { geo in
+            let drawerWidth = min(304, max(248, geo.size.width * 0.78))
+            ZStack(alignment: .leading) {
+                if isPresented {
+                    Color.black.opacity(0.50)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
+                                isPresented = false
                             }
-                            Spacer()
                         }
-                        Text("PulseOBD · live monitor")
-                            .font(DCFTypography.urbanist(12, weight: .regular))
-                            .foregroundStyle(palette.ink2)
-                    }
-                    .padding(.top, 18)
-                    .padding(.horizontal, 20)
 
-                    Button {
-                        AldrinHaptics.tap()
-                        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)) {
-                            isPresented = false
-                        }
-                        onOpenVehicleStatus()
-                    } label: {
-                        ElantraNSideArtwork(
-                            accentColor: driveMode.dotColor(isDark: palette.isDark),
-                            inkColor: palette.ink,
-                            showLiveryStripe: elantraNBranding
-                        )
-                        .padding(.horizontal, 20)
-                        .padding(.top, 12)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open Vehicle status 3D and Photo view")
-
-                    Button {
-                        AldrinHaptics.tap()
-                        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)) {
-                            isPresented = false
-                        }
-                        onOpenConnection()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(lifecycleState.isLiveOrSimulated ? palette.success : palette.ink3)
-                                .frame(width: 7, height: 7)
-                            Text(connectionLabel)
-                                .font(DCFTypography.urbanist(12, weight: .medium))
-                                .foregroundStyle(palette.ink2)
-                            Spacer()
-                            Text("Vehicle status ›")
-                                .font(DCFTypography.urbanist(11, weight: .medium))
-                                .foregroundStyle(palette.ink3)
-                                .onTapGesture {
-                                    withAnimation { isPresented = false }
-                                    onOpenVehicleStatus()
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                Text(elantraNBranding ? "ELANTRA" : "PULSEOBD")
+                                    .font(DCFTypography.urbanist(20, weight: .light).italic())
+                                    .tracking(4)
+                                    .foregroundStyle(palette.ink)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                if elantraNBranding {
+                                    PulseNMonogram(
+                                        accentColor: driveMode.dotColor(isDark: palette.isDark),
+                                        isDark: palette.isDark
+                                    )
                                 }
+                                Spacer()
+                            }
+                            Text("PulseOBD · live monitor")
+                                .font(DCFTypography.urbanist(12, weight: .regular))
+                                .foregroundStyle(palette.ink2)
+                        }
+                        .padding(.top, 18)
+                        .padding(.horizontal, 20)
+
+                        Button {
+                            AldrinHaptics.tap()
+                            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)) {
+                                isPresented = false
+                            }
+                            onOpenVehicleStatus()
+                        } label: {
+                            ElantraNSideArtwork(
+                                accentColor: driveMode.dotColor(isDark: palette.isDark),
+                                inkColor: palette.ink,
+                                showLiveryStripe: elantraNBranding
+                            )
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Open Vehicle status 3D and Photo view")
+
+                        HStack(spacing: 8) {
+                            Button {
+                                AldrinHaptics.tap()
+                                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)) {
+                                    isPresented = false
+                                }
+                                onOpenConnection()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(lifecycleState.isLiveOrSimulated ? palette.success : palette.ink3)
+                                        .frame(width: 7, height: 7)
+                                    Text(connectionLabel)
+                                        .font(DCFTypography.urbanist(12, weight: .medium))
+                                        .foregroundStyle(palette.ink2)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button {
+                                AldrinHaptics.tap()
+                                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)) {
+                                    isPresented = false
+                                }
+                                onOpenVehicleStatus()
+                            } label: {
+                                Text("Vehicle status ›")
+                                    .font(DCFTypography.urbanist(11, weight: .medium))
+                                    .foregroundStyle(palette.ink3)
+                            }
+                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.plain)
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
-                            drawerSectionLabel("LIVE")
-                            ForEach(PulseNavSection.liveItems) { item in
-                                drawerRow(item)
-                            }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                drawerSectionLabel("LIVE")
+                                ForEach(PulseNavSection.liveItems) { item in
+                                    drawerRow(item)
+                                }
 
-                            drawerSectionLabel("SETUP")
-                                .padding(.top, 14)
-                            ForEach(PulseNavSection.setupItems) { item in
-                                drawerRow(item)
+                                drawerSectionLabel("SETUP")
+                                    .padding(.top, 14)
+                                ForEach(PulseNavSection.setupItems) { item in
+                                    drawerRow(item)
+                                }
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 24)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 24)
                     }
-                }
-                .frame(width: 286)
-                .frame(maxHeight: .infinity)
-                .background(
-                    (palette.isDark ? Color(dcfString: "#0d1213") : Color(dcfString: "#ffffff"))
-                        .ignoresSafeArea()
-                )
-                .clipShape(
-                    UnevenRoundedRectangle(
-                        topLeadingRadius: 0,
-                        bottomLeadingRadius: 0,
-                        bottomTrailingRadius: 24,
-                        topTrailingRadius: 24
+                    .frame(width: drawerWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(
+                        (palette.isDark ? Color(dcfString: "#0d1213") : Color(dcfString: "#ffffff"))
+                            .ignoresSafeArea()
                     )
-                )
-                .shadow(color: .black.opacity(0.35), radius: 24, x: 6, y: 0)
-                .transition(.move(edge: .leading))
+                    .clipShape(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 0,
+                            bottomLeadingRadius: 0,
+                            bottomTrailingRadius: 24,
+                            topTrailingRadius: 24
+                        )
+                    )
+                    .shadow(color: .black.opacity(0.35), radius: 24, x: 6, y: 0)
+                    .transition(.move(edge: .leading))
+                }
             }
         }
     }
@@ -459,7 +478,22 @@ struct PulseDrawerOverlay: View {
 struct PulseDriveModePickerSheet: View {
     @EnvironmentObject private var session: SessionManager
     @Environment(\.dismiss) private var dismiss
-    let palette: DCFPalette
+    @Environment(\.colorScheme) private var systemColorScheme
+    private let fallbackPalette: DCFPalette
+
+    init(palette: DCFPalette) {
+        self.fallbackPalette = palette
+    }
+
+    private var palette: DCFPalette {
+        DCFPalette.palette(
+            for: session.config.theme.appearanceMode,
+            signalChoice: session.config.theme.activeSignal,
+            driveMode: session.config.theme.activeDriveMode,
+            glassBlur: session.config.theme.isGlassBlurEnabled,
+            systemColorScheme: systemColorScheme
+        )
+    }
 
     private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
@@ -542,5 +576,54 @@ struct PulseDriveModePickerSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.surface.ignoresSafeArea())
         .presentationDetents([.height(340)])
+    }
+}
+
+// MARK: - Responsive Multi-Line Flow Layout for Chips & Pills
+
+struct PulseFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 8
+    var verticalSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var rowWidth: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        var widest: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if rowWidth > 0 && rowWidth + horizontalSpacing + size.width > maxWidth {
+                widest = max(widest, rowWidth)
+                totalHeight += rowHeight + verticalSpacing
+                rowWidth = size.width
+                rowHeight = size.height
+            } else {
+                rowWidth = rowWidth == 0 ? size.width : rowWidth + horizontalSpacing + size.width
+                rowHeight = max(rowHeight, size.height)
+            }
+        }
+        widest = max(widest, rowWidth)
+        totalHeight += rowHeight
+        return CGSize(width: proposal.width ?? widest, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX + 0.5 {
+                x = bounds.minX
+                y += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }

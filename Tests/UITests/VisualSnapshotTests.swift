@@ -252,6 +252,82 @@ final class VisualSnapshotTests: XCTestCase {
         )
         assertNonBlank(connImg, label: "Connection view")
 
+        // 12. Compact iPhone SE Dashboard (375x667)
+        let seDashImg = await renderSnapshot(
+            AppCoordinatorView(
+                session: session,
+                publisher: publisher,
+                tripRepository: repo,
+                replayController: replay,
+                bleManager: ble,
+                metricKitObserver: metricKit
+            ),
+            colorScheme: .dark,
+            size: CGSize(width: 375, height: 667),
+            name: "01b_dash_compact_se"
+        )
+        assertNonBlank(seDashImg, label: "Compact SE dashboard", expectedSize: CGSize(width: 375, height: 667))
+
+        // 13. Landscape Dashboard (852x393)
+        let landDashImg = await renderSnapshot(
+            AppCoordinatorView(
+                session: session,
+                publisher: publisher,
+                tripRepository: repo,
+                replayController: replay,
+                bleManager: ble,
+                metricKitObserver: metricKit
+            ),
+            colorScheme: .dark,
+            size: CGSize(width: 852, height: 393),
+            name: "01c_dash_landscape"
+        )
+        assertNonBlank(landDashImg, label: "Landscape dashboard", expectedSize: CGSize(width: 852, height: 393))
+
+        // 14. Customise Mode Dashboard
+        session.isCustomisingDashboard = true
+        let customDashImg = await renderSnapshot(
+            AppCoordinatorView(
+                session: session,
+                publisher: publisher,
+                tripRepository: repo,
+                replayController: replay,
+                bleManager: ble,
+                metricKitObserver: metricKit
+            ),
+            colorScheme: .dark,
+            name: "01d_dash_customise"
+        )
+        session.isCustomisingDashboard = false
+        assertNonBlank(customDashImg, label: "Customise dashboard")
+
+        // 15. Tile Detail Sheet (Oil temp)
+        if let oilWidget = session.currentPage?.widgets.first(where: { $0.sensorId == "C:n_oil" }) {
+            let detailImg = await renderSnapshot(
+                PulseTileDetailSheet(
+                    publisher: publisher,
+                    widget: oilWidget,
+                    palette: darkEco,
+                    onEdit: {},
+                    onOpenInGraph: { _ in }
+                )
+                .environmentObject(session),
+                colorScheme: .dark,
+                name: "01e_tile_detail_oiltemp"
+            )
+            assertNonBlank(detailImg, label: "Tile detail sheet")
+        }
+
+        // 16. Landscape Drive View (852x393 split layout)
+        let driveLandImg = await renderSnapshot(
+            PulseDriveView(publisher: publisher, palette: darkEco)
+                .environmentObject(session),
+            colorScheme: .dark,
+            size: CGSize(width: 852, height: 393),
+            name: "01f_drive_view_landscape"
+        )
+        assertNonBlank(driveLandImg, label: "Landscape Drive view", expectedSize: CGSize(width: 852, height: 393))
+
         // Close SQLite handles cleanly before removing temporary test directory
         await syncQueue.close()
         try? FileManager.default.removeItem(at: tmp)
@@ -260,10 +336,10 @@ final class VisualSnapshotTests: XCTestCase {
     private func renderSnapshot<V: View>(
         _ view: V,
         colorScheme: ColorScheme,
+        size: CGSize = CGSize(width: 393, height: 852),
         settleNs: UInt64 = 500_000_000,
         name: String
     ) async -> UIImage {
-        let size = CGSize(width: 393, height: 852)
         let groundUIColor: UIColor = (colorScheme == .dark)
             ? UIColor(red: 0.03, green: 0.06, blue: 0.06, alpha: 1.0)
             : UIColor(red: 0.90, green: 0.93, blue: 0.96, alpha: 1.0)
@@ -316,15 +392,15 @@ final class VisualSnapshotTests: XCTestCase {
         return image
     }
 
-    private func assertNonBlank(_ image: UIImage, label: String) {
-        XCTAssertEqual(image.size.width, 393, accuracy: 1, "\(label) width mismatch")
-        XCTAssertEqual(image.size.height, 852, accuracy: 1, "\(label) height mismatch")
+    private func assertNonBlank(_ image: UIImage, label: String, expectedSize: CGSize = CGSize(width: 393, height: 852)) {
+        XCTAssertEqual(image.size.width, expectedSize.width, accuracy: 1, "\(label) width mismatch")
+        XCTAssertEqual(image.size.height, expectedSize.height, accuracy: 1, "\(label) height mismatch")
         guard let cg = image.cgImage else {
             XCTFail("\(label) missing CGImage")
             return
         }
-        XCTAssertGreaterThan(cg.width, 700)
-        XCTAssertGreaterThan(cg.height, 1600)
+        XCTAssertGreaterThan(cg.width, Int(expectedSize.width * 1.5))
+        XCTAssertGreaterThan(cg.height, Int(expectedSize.height * 1.5))
     }
 
     private func assertPixelBrightness(_ image: UIImage, expectDarkBackground: Bool, label: String) {

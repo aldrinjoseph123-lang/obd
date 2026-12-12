@@ -40,24 +40,22 @@ struct LiveGraphsView: View {
                             .font(DCFTypography.urbanist(13, weight: .regular))
                             .foregroundStyle(palette.ink2)
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(TimeWindow.allCases) { w in
-                                    let active = (timeWindow == w)
-                                    Button {
-                                        AldrinHaptics.tap()
-                                        timeWindow = w
-                                    } label: {
-                                        Text(w.rawValue)
-                                            .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
-                                            .foregroundStyle(active ? palette.onAction : palette.ink)
-                                            .padding(.horizontal, 14)
-                                            .frame(height: 36)
-                                            .background(Capsule().fill(active ? palette.action : palette.surface2))
-                                            .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.9))
-                                    }
-                                    .buttonStyle(.plain)
+                        PulseFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                            ForEach(TimeWindow.allCases) { w in
+                                let active = (timeWindow == w)
+                                Button {
+                                    AldrinHaptics.tap()
+                                    timeWindow = w
+                                } label: {
+                                    Text(w.rawValue)
+                                        .font(DCFTypography.urbanist(13, weight: active ? .medium : .regular))
+                                        .foregroundStyle(active ? palette.onAction : palette.ink)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 36)
+                                        .background(Capsule().fill(active ? palette.action : palette.surface2))
+                                        .overlay(Capsule().stroke(palette.glassEdge, lineWidth: active ? 0 : 0.9))
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
 
@@ -67,47 +65,45 @@ struct LiveGraphsView: View {
                             .font(DCFTypography.urbanist(13, weight: .regular))
                             .foregroundStyle(palette.ink2)
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(activeSeriesIds, id: \.self) { sid in
-                                    if let sensor = session.sensor(for: sid) {
-                                        HStack(spacing: 6) {
-                                            Text(sensor.shortLabel)
-                                            Button {
-                                                AldrinHaptics.tap()
-                                                removeSeries(sid)
-                                            } label: {
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 10, weight: .medium))
-                                            }
-                                            .buttonStyle(.plain)
+                        PulseFlowLayout(horizontalSpacing: 6, verticalSpacing: 8) {
+                            ForEach(activeSeriesIds, id: \.self) { sid in
+                                if let sensor = session.sensor(for: sid) {
+                                    HStack(spacing: 6) {
+                                        Text(sensor.shortLabel)
+                                        Button {
+                                            AldrinHaptics.tap()
+                                            removeSeries(sid)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 10, weight: .medium))
                                         }
-                                        .font(DCFTypography.urbanist(12.5, weight: .regular))
-                                        .foregroundStyle(palette.ink)
-                                        .padding(.horizontal, 11)
-                                        .frame(height: 34)
-                                        .background(Capsule().fill(palette.surface2))
-                                        .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
+                                        .buttonStyle(.plain)
                                     }
-                                }
-
-                                Button {
-                                    AldrinHaptics.tap()
-                                    showAddSeries = true
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "plus")
-                                        Text("Add")
-                                    }
-                                    .font(DCFTypography.urbanist(12.5, weight: .medium))
+                                    .font(DCFTypography.urbanist(12.5, weight: .regular))
                                     .foregroundStyle(palette.ink)
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, 11)
                                     .frame(height: 34)
                                     .background(Capsule().fill(palette.surface2))
                                     .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
                                 }
-                                .buttonStyle(.plain)
                             }
+
+                            Button {
+                                AldrinHaptics.tap()
+                                showAddSeries = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "plus")
+                                    Text("Add")
+                                }
+                                .font(DCFTypography.urbanist(12.5, weight: .medium))
+                                .foregroundStyle(palette.ink)
+                                .padding(.horizontal, 12)
+                                .frame(height: 34)
+                                .background(Capsule().fill(palette.surface2))
+                                .overlay(Capsule().stroke(palette.glassEdge, lineWidth: 0.9))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -137,12 +133,14 @@ struct LiveGraphsView: View {
     }
 
     private func seriesChartCard(sensor: OBDSensor) -> some View {
+        let units = session.config.activeUnits
         let rawHist = publisher.snapshot.history[sensor.id] ?? []
         let slice = Array(rawHist.suffix(timeWindow.maxSamples))
-        let conv = slice.map { sensor.displayValue($0, unitSystem: session.config.unitSystem) }
+        let conv = slice.map { sensor.displayValue($0, units: units) }
         let latestRaw = publisher.snapshot.values[sensor.id]
-        let unit = sensor.displayUnit(session.config.unitSystem)
-        let latestFormatted = sensor.formatValue(latestRaw, unitSystem: session.config.unitSystem)
+        let unit = sensor.displayUnit(units)
+        let dec = sensor.displayDecimals(units)
+        let latestFormatted = sensor.formatValue(latestRaw, units: units)
         let minVal = conv.min()
         let maxVal = conv.max()
         let avgVal = conv.isEmpty ? nil : (conv.reduce(0, +) / Double(conv.count))
@@ -177,7 +175,7 @@ struct LiveGraphsView: View {
                             .font(DCFTypography.appBody)
                             .foregroundStyle(palette.ink3)
                     } else {
-                        let range = sensor.displayRange(session.config.unitSystem)
+                        let range = sensor.displayRange(units)
                         GeometryReader { geo in
                             let span = max(0.0001, range.upperBound - range.lowerBound)
                             Path { p in
@@ -203,9 +201,9 @@ struct LiveGraphsView: View {
                 .foregroundStyle(palette.ink3)
 
                 HStack(spacing: 8) {
-                    metricPill("MIN", value: minVal.map { String(format: "%.\(sensor.decimals)f", $0) } ?? "—")
-                    metricPill("AVG", value: avgVal.map { String(format: "%.\(sensor.decimals)f", $0) } ?? "—")
-                    metricPill("MAX", value: maxVal.map { String(format: "%.\(sensor.decimals)f", $0) } ?? "—")
+                    metricPill("MIN", value: minVal.map { String(format: "%.\(dec)f", $0) } ?? "—")
+                    metricPill("AVG", value: avgVal.map { String(format: "%.\(dec)f", $0) } ?? "—")
+                    metricPill("MAX", value: maxVal.map { String(format: "%.\(dec)f", $0) } ?? "—")
                 }
             }
         }

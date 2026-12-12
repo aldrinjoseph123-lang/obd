@@ -6,10 +6,16 @@ struct AlertsView: View {
     @EnvironmentObject private var session: SessionManager
     let palette: DCFPalette
 
-    @State private var warnOutOfRangeGlobal = true
     @State private var editingRule: AlertRule?
     @State private var showNewSensorPicker = false
     @State private var testFeedbackBanner: String?
+
+    private var warnOutOfRangeBinding: Binding<Bool> {
+        Binding(
+            get: { session.config.theme.isWarnOutOfRangeEnabled },
+            set: { session.config.theme.warnOutOfRange = $0 }
+        )
+    }
 
     var body: some View {
         ScrollView {
@@ -77,7 +83,7 @@ struct AlertsView: View {
 
                 PulseGlassCard(palette: palette, cornerRadius: 20, padding: 0) {
                     VStack(spacing: 0) {
-                        Toggle(isOn: $warnOutOfRangeGlobal) {
+                        Toggle(isOn: warnOutOfRangeBinding) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Warn me when a reading leaves its normal range")
                                     .font(DCFTypography.urbanist(15, weight: .regular))
@@ -129,14 +135,18 @@ struct AlertsView: View {
                 rule: rule,
                 sensor: session.sensor(for: rule.sensorId),
                 palette: palette,
-                unitSystem: session.config.unitSystem
-            ) { saved in
-                if let idx = session.config.alerts.firstIndex(where: { $0.id == saved.id }) {
-                    session.config.alerts[idx] = saved
-                } else {
-                    session.config.alerts.append(saved)
+                units: session.config.activeUnits,
+                onSave: { saved in
+                    if let idx = session.config.alerts.firstIndex(where: { $0.id == saved.id }) {
+                        session.config.alerts[idx] = saved
+                    } else {
+                        session.config.alerts.append(saved)
+                    }
+                },
+                onDelete: {
+                    session.deleteAlertRule(id: rule.id)
                 }
-            }
+            )
         }
     }
 
@@ -170,13 +180,15 @@ struct AlertsView: View {
     }
 
     private func thresholdSummary(rule: AlertRule, sensor: OBDSensor) -> String {
-        let u = sensor.displayUnit(session.config.unitSystem)
+        let units = session.config.activeUnits
+        let u = sensor.displayUnit(units)
+        let dec = sensor.displayDecimals(units)
         var parts: [String] = []
         if let lo = rule.limitLow {
-            parts.append("< \(String(format: "%.\(sensor.decimals)f", sensor.displayValue(lo, unitSystem: session.config.unitSystem))) \(u)")
+            parts.append("< \(String(format: "%.\(dec)f", sensor.displayValue(lo, units: units))) \(u)")
         }
         if let hi = rule.limitHigh {
-            parts.append("> \(String(format: "%.\(sensor.decimals)f", sensor.displayValue(hi, unitSystem: session.config.unitSystem))) \(u)")
+            parts.append("> \(String(format: "%.\(dec)f", sensor.displayValue(hi, units: units))) \(u)")
         }
         return "Critical \(parts.joined(separator: " · "))"
     }
@@ -189,19 +201,30 @@ private struct AlertRuleEditSheet: View {
     @State private var thresholdText: String
     let sensor: OBDSensor?
     let palette: DCFPalette
-    let unitSystem: UnitSystem
+    let units: DetailedUnitPrefs
     let onSave: (AlertRule) -> Void
+    let onDelete: () -> Void
 
-    init(rule: AlertRule, sensor: OBDSensor?, palette: DCFPalette, unitSystem: UnitSystem, onSave: @escaping (AlertRule) -> Void) {
+    init(
+        rule: AlertRule,
+        sensor: OBDSensor?,
+        palette: DCFPalette,
+        units: DetailedUnitPrefs,
+        onSave: @escaping (AlertRule) -> Void,
+        onDelete: @escaping () -> Void
+    ) {
         _draft = State(initialValue: rule)
         let isAbove = rule.limitHigh != nil || rule.limitLow == nil
         _triggerAbove = State(initialValue: isAbove)
-        let val = isAbove ? (rule.limitHigh ?? sensor?.maxValue ?? 100) : (rule.limitLow ?? sensor?.minValue ?? 0)
-        _thresholdText = State(initialValue: String(format: "%.0f", val))
+        let metricVal = isAbove ? (rule.limitHigh ?? sensor?.maxValue ?? 100) : (rule.limitLow ?? sensor?.minValue ?? 0)
+        let dispVal = sensor?.displayValue(metricVal, units: units) ?? metricVal
+        let dec = sensor?.displayDecimals(units) ?? 1
+        _thresholdText = State(initialValue: String(format: "%.\(dec)f", dispVal))
         self.sensor = sensor
         self.palette = palette
-        self.unitSystem = unitSystem
+        self.units = units
         self.onSave = onSave
+        self.onDelete = onDelete
     }
 
     var body: some View {
@@ -227,9 +250,9 @@ private struct AlertRuleEditSheet: View {
                     .foregroundStyle(palette.ink2)
                 HStack {
                     TextField("Threshold", text: $thresholdText)
-                        .keyboardType(.decimalPad)
+                        .keyboardType(.numbersAndPunctuation)
                         .font(DCFTypography.body)
-                    Text(sensor?.displayUnit(unitSystem) ?? "")
+                    Text(sensor?.displayUnit(units) ?? "")
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink2)
                 }
@@ -243,6 +266,16 @@ private struct AlertRuleEditSheet: View {
             Spacer(minLength: 0)
 
             HStack {
+                Button(role: .destructive) {
+                    AldrinHaptics.tap()
+                    onDelete()
+                    dismiss()
+                } label: {
+                    Text("Remove")
+                        .font(DCFTypography.appBody)
+                        .foregroundStyle(palette.danger)
+                }
+
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .font(DCFTypography.appBody)
@@ -250,12 +283,22 @@ private struct AlertRuleEditSheet: View {
                     .padding(.trailing, 14)
 
                 Button {
-                    let parsed = Double(thresholdText) ?? (triggerAbove ? (sensor?.maxValue ?? 100) : (sensor?.minValue ?? 0))
+                    let parsedDisplay = Double(thresholdText)
+                    let metricVal: Double
+                    if let parsedDisplay, let sensor {
+                        metricVal = sensor.metricValue(fromDisplayValue: parsedDisplay, units: units)
+                    } else if let parsedDisplay {
+                        metricVal = parsedDisplay
+                    } else {
+                        metricVal = triggerAbove ? (sensor?.maxValue ?? 100) : (sensor?.minValue ?? 0)
+                    }
                     var updated = draft
                     if triggerAbove {
-                        updated.limitHigh = parsed
+                        updated.limitHigh = metricVal
+                        updated.limitLow = nil
                     } else {
-                        updated.limitLow = parsed
+                        updated.limitLow = metricVal
+                        updated.limitHigh = nil
                     }
                     onSave(updated)
                     dismiss()

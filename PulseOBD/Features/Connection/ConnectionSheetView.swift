@@ -4,11 +4,29 @@ struct ConnectionSheetView: View {
     @EnvironmentObject private var session: SessionManager
     @ObservedObject var bleManager: LiveBLEManager
     @ObservedObject var tripRepository: TripRepository
-    let palette: DCFPalette
+    private let fallbackPalette: DCFPalette
     var isEmbedded: Bool = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var systemColorScheme
     @State private var showAllBLE = false
+
+    init(bleManager: LiveBLEManager, tripRepository: TripRepository, palette: DCFPalette, isEmbedded: Bool = false) {
+        self.bleManager = bleManager
+        self.tripRepository = tripRepository
+        self.fallbackPalette = palette
+        self.isEmbedded = isEmbedded
+    }
+
+    private var palette: DCFPalette {
+        DCFPalette.palette(
+            for: session.config.theme.appearanceMode,
+            signalChoice: session.config.theme.activeSignal,
+            driveMode: session.config.theme.activeDriveMode,
+            glassBlur: session.config.theme.isGlassBlurEnabled,
+            systemColorScheme: systemColorScheme
+        )
+    }
 
     private var visibleAdapters: [DiscoveredAdapter] {
         if showAllBLE { return bleManager.discoveredAdapters }
