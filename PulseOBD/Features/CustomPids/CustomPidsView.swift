@@ -444,20 +444,5 @@ private struct CustomPidFormModal: View {
             isElantraNPack: existing?.isElantraNPack ?? false,
             notes: existing?.notes ?? ""
         )
-    private func exportConfiguration() {
-        let json = session.exportBackupJSON()
-        UIPasteboard.general.string = json
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PulseOBD-config.json")
-        do {
-            try json.write(to: url, atomically: true, encoding: .utf8)
-            exportItem = ExportedFileItem(url: url)
-            withAnimation {
-                statusBanner = "Copied configuration JSON and opened export sheet."
-            }
-        } catch {
-            withAnimation {
-                statusBanner = "Copied configuration JSON to clipboard."
-            }
-        }
     }
 }
