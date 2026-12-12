@@ -202,6 +202,8 @@ struct CustomPidsView: View {
                 importText = ""
             }
         }
+    }
+
     private func exportConfiguration() {
         let json = session.exportBackupJSON()
         UIPasteboard.general.string = json
