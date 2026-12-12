@@ -1,4 +1,18 @@
 import SwiftUI
+import UIKit
+
+private struct ExportedFileItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
 
 struct CustomPidsView: View {
     @EnvironmentObject private var session: SessionManager
@@ -9,6 +23,7 @@ struct CustomPidsView: View {
     @State private var showImportAlert = false
     @State private var importText = ""
     @State private var statusBanner: String?
+    @State private var exportItem: ExportedFileItem?
 
     var body: some View {
         ScrollView {
@@ -34,7 +49,10 @@ struct CustomPidsView: View {
                 .buttonStyle(.plain)
 
                 HStack(spacing: 10) {
-                    ShareLink(item: session.exportBackupJSON()) {
+                    Button {
+                        AldrinHaptics.tap()
+                        exportConfiguration()
+                    } label: {
                         Text("Export")
                             .font(DCFTypography.urbanist(15, weight: .medium))
                             .foregroundStyle(palette.ink)
@@ -43,6 +61,7 @@ struct CustomPidsView: View {
                             .background(PulseCardShape(isChamfered: palette.driveMode == .n, cornerRadius: 999).fill(palette.glassFill))
                             .overlay(PulseCardShape(isChamfered: palette.driveMode == .n, cornerRadius: 999).stroke(palette.glassEdge, lineWidth: 0.9))
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         AldrinHaptics.tap()
@@ -169,6 +188,9 @@ struct CustomPidsView: View {
             })
             .environmentObject(session)
         }
+        .sheet(item: $exportItem) { item in
+            ActivityShareSheet(items: [item.url])
+        }
         .alert("Import configuration JSON", isPresented: $showImportAlert) {
             TextField("Paste exported JSON", text: $importText)
             Button("Cancel", role: .cancel) { importText = "" }
@@ -178,6 +200,21 @@ struct CustomPidsView: View {
                     statusBanner = ok ? "Configuration imported successfully." : "Invalid JSON — import failed."
                 }
                 importText = ""
+            }
+        }
+    private func exportConfiguration() {
+        let json = session.exportBackupJSON()
+        UIPasteboard.general.string = json
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PulseOBD-config.json")
+        do {
+            try json.write(to: url, atomically: true, encoding: .utf8)
+            exportItem = ExportedFileItem(url: url)
+            withAnimation {
+                statusBanner = "Copied configuration JSON and opened export sheet."
+            }
+        } catch {
+            withAnimation {
+                statusBanner = "Copied configuration JSON to clipboard."
             }
         }
     }
@@ -299,7 +336,7 @@ private struct CustomPidFormModal: View {
                     .font(DCFTypography.appBody)
                     .foregroundStyle(palette.ink)
                     Slider(value: $decimals, in: 0...3, step: 1)
-                        .tint(palette.action)
+                        .tint(palette.accent)
                 }
 
                 Toggle(isOn: $fastPolling) {
@@ -312,7 +349,7 @@ private struct CustomPidFormModal: View {
                             .foregroundStyle(palette.ink2)
                     }
                 }
-                .tint(palette.action)
+                .tint(palette.accent)
 
                 Button {
                     AldrinHaptics.tap()
@@ -405,5 +442,20 @@ private struct CustomPidFormModal: View {
             isElantraNPack: existing?.isElantraNPack ?? false,
             notes: existing?.notes ?? ""
         )
+    private func exportConfiguration() {
+        let json = session.exportBackupJSON()
+        UIPasteboard.general.string = json
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PulseOBD-config.json")
+        do {
+            try json.write(to: url, atomically: true, encoding: .utf8)
+            exportItem = ExportedFileItem(url: url)
+            withAnimation {
+                statusBanner = "Copied configuration JSON and opened export sheet."
+            }
+        } catch {
+            withAnimation {
+                statusBanner = "Copied configuration JSON to clipboard."
+            }
+        }
     }
 }

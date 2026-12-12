@@ -145,7 +145,7 @@ struct PulseTileDetailSheet: View {
                         .font(DCFTypography.body)
                         .foregroundStyle(palette.ink)
                 }
-                .tint(palette.action)
+                .tint(palette.accent)
                 .padding(.vertical, 4)
 
                 infoRow(
@@ -407,7 +407,7 @@ struct PulseEditGaugeSheet: View {
                             in: 1...Double(pageColumns),
                             step: 1
                         )
-                        .tint(palette.action)
+                        .tint(palette.accent)
                     }
                 }
 
@@ -424,7 +424,7 @@ struct PulseEditGaugeSheet: View {
                         in: 1...2,
                         step: 1
                     )
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 }
 
                 // Label input
@@ -474,7 +474,7 @@ struct PulseEditGaugeSheet: View {
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink)
                     Slider(value: $decimalsIndex, in: 0...4, step: 1)
-                        .tint(palette.action)
+                        .tint(palette.accent)
                 }
 
                 Toggle(isOn: $draft.showPeak) {
@@ -487,7 +487,7 @@ struct PulseEditGaugeSheet: View {
                             .foregroundStyle(palette.ink2)
                     }
                 }
-                .tint(palette.action)
+                .tint(palette.accent)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Colour")

@@ -5,6 +5,8 @@ import UIKit
 
 @MainActor
 final class VisualSnapshotTests: XCTestCase {
+    private var reusableWindow: UIWindow?
+
     private var snapshotOutputDir: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("ui_snapshots", isDirectory: true)
@@ -329,6 +331,9 @@ final class VisualSnapshotTests: XCTestCase {
         assertNonBlank(driveLandImg, label: "Landscape Drive view", expectedSize: CGSize(width: 852, height: 393))
 
         // Close SQLite handles cleanly before removing temporary test directory
+        reusableWindow?.isHidden = true
+        reusableWindow?.rootViewController = nil
+        reusableWindow = nil
         await syncQueue.close()
         try? FileManager.default.removeItem(at: tmp)
     }
@@ -337,7 +342,7 @@ final class VisualSnapshotTests: XCTestCase {
         _ view: V,
         colorScheme: ColorScheme,
         size: CGSize = CGSize(width: 393, height: 852),
-        settleNs: UInt64 = 500_000_000,
+        settleNs: UInt64 = 300_000_000,
         name: String
     ) async -> UIImage {
         let groundUIColor: UIColor = (colorScheme == .dark)
@@ -348,11 +353,16 @@ final class VisualSnapshotTests: XCTestCase {
         host.view.backgroundColor = groundUIColor
 
         let window: UIWindow
-        if let activeScene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+        if let existing = reusableWindow {
+            window = existing
+            window.frame = CGRect(origin: .zero, size: size)
+        } else if let activeScene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
             window = UIWindow(windowScene: activeScene)
             window.frame = CGRect(origin: .zero, size: size)
+            reusableWindow = window
         } else {
             window = UIWindow(frame: CGRect(origin: .zero, size: size))
+            reusableWindow = window
         }
         window.backgroundColor = groundUIColor
         window.rootViewController = host
@@ -375,8 +385,6 @@ final class VisualSnapshotTests: XCTestCase {
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
 
-        window.isHidden = true
-        window.rootViewController = nil
         NSLog("[Snapshot] captured %@", name)
 
         if let png = image.pngData() {

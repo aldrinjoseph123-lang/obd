@@ -201,7 +201,7 @@ struct ConnectionSheetView: View {
                     Toggle("Show all nearby BLE devices", isOn: $showAllBLE)
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink)
-                        .tint(palette.action)
+                        .tint(palette.accent)
                 }
 
                 Text("DISCOVERED ADAPTERS")

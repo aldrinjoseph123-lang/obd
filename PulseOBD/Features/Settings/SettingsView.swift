@@ -293,7 +293,7 @@ struct SettingsView: View {
                             .foregroundStyle(palette.ink3)
                     }
                 }
-                .tint(palette.action)
+                .tint(palette.accent)
 
                 unitDivider
 
@@ -310,7 +310,7 @@ struct SettingsView: View {
                             .foregroundStyle(palette.ink3)
                     }
                 }
-                .tint(palette.action)
+                .tint(palette.accent)
 
                 unitDivider
 
@@ -327,16 +327,16 @@ struct SettingsView: View {
                             .foregroundStyle(palette.ink3)
                     }
                 }
-                .tint(palette.action)
+                .tint(palette.accent)
 
                 unitDivider
 
                 Toggle("Shift light bar", isOn: $session.config.theme.shiftLight)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 Toggle("Flash at shift point", isOn: $session.config.theme.shiftFlash)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 HStack {
                     Text("Shift RPM")
                         .font(DCFTypography.appBody)
@@ -348,13 +348,13 @@ struct SettingsView: View {
                         .foregroundStyle(palette.ink)
                 }
                 Slider(value: $session.config.theme.shiftRpm, in: 4500...7200, step: 100)
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 Toggle("Smooth 120 Hz interpolation", isOn: $session.config.theme.smoothGauges)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 Toggle("Keep screen awake while connected", isOn: $session.config.theme.keepScreenOn)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
             }
         }
     }
@@ -385,10 +385,10 @@ struct SettingsView: View {
 
                 Toggle("Adaptive timing (ATAT1)", isOn: $session.config.adaptiveTiming)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 Toggle("Single-PID polling", isOn: $session.config.singlePidAdapters)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
                 Text(AccessorySetupAvailability.statusSummary)
                     .font(DCFTypography.label)
                     .foregroundStyle(palette.ink3)
@@ -417,7 +417,7 @@ struct SettingsView: View {
 
                 Toggle("Local-only privacy mode", isOn: localOnlyBinding)
                     .font(DCFTypography.appBody)
-                    .tint(palette.action)
+                    .tint(palette.accent)
 
                 if !session.config.isLocalOnlyPrivacyEnabled {
                     TextField("HTTPS sync endpoint URL", text: endpointURLBinding)

@@ -93,7 +93,7 @@ struct AlertsView: View {
                                     .foregroundStyle(palette.ink3)
                             }
                         }
-                        .tint(palette.action)
+                        .tint(palette.accent)
                         .padding(16)
 
                         ForEach(session.config.alerts) { rule in
@@ -172,7 +172,7 @@ struct AlertsView: View {
             if let idx {
                 Toggle("", isOn: $session.config.alerts[idx].enabled)
                     .labelsHidden()
-                    .tint(palette.action)
+                    .tint(palette.accent)
             }
         }
         .padding(.horizontal, 16)
@@ -260,8 +260,8 @@ private struct AlertRuleEditSheet: View {
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(palette.surface2))
             }
 
-            Toggle("Sound", isOn: $draft.sound).tint(palette.action)
-            Toggle("Vibrate", isOn: $draft.vibrate).tint(palette.action)
+            Toggle("Sound", isOn: $draft.sound).tint(palette.accent)
+            Toggle("Vibrate", isOn: $draft.vibrate).tint(palette.accent)
 
             Spacer(minLength: 0)
 

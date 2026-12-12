@@ -82,7 +82,7 @@ struct LiveDataView: View {
                     Toggle("Show unsupported PIDs", isOn: $showUnsupported)
                         .font(DCFTypography.appBody)
                         .foregroundStyle(palette.ink2)
-                        .tint(palette.action)
+                        .tint(palette.accent)
                 } else {
                     Text("Connect to see which sensors your car reports. Only sensors on screen are polled, for maximum speed.")
                         .font(DCFTypography.appBody)
